@@ -63,9 +63,17 @@ const portableReadme = `SiteScan Studio 포터블 패키지 (무설치 · 무다
    - runtime\\node.exe는 OpenJS 공식 디지털 서명 원본이므로
      미서명 .exe와 달리 백신/방화벽 오탐 없이 실행됩니다.
 
-2. 사이트 미리 등록하기 (선택)
+2. 사이트 미리 등록하기 (monitors.json 설정)
    - monitors.example.json을 monitors.json으로 복사한 뒤
      메모장에서 모니터링할 URL 목록을 적어두면 실행 시 자동 등록됩니다.
+   - 지원 필드:
+     * name (필수)              : 화면에 표시될 사이트 이름 (1~160자)
+     * url (필수)               : 점검 대상 URL (http:// 또는 https:// 포함)
+     * intervalSec (선택, 기본5) : 점검 주기(초, 1~86400)
+     * timeoutMs (선택, 기본5000): 응답 제한시간(ms, 100~120000)
+     * allowPrivateHosts (선택)  : 사내망/사설 IP 허용 여부 (true/false, 기본 false)
+     * expectedKeyword (선택)    : HTML 본문에 꼭 있어야 할 단어 (없으면 장애 판정)
+     * paused (선택)             : 일시정지 상태로 시작 여부 (true/false, 기본 false)
    - 웹 화면에서 추가/수정한 사이트도 monitors.json과 site-scan.db에 자동 저장됩니다.
 
 3. 종료 방법

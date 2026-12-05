@@ -37,18 +37,53 @@
 
 ### 3-1. 사이트 등록 및 영구 유지 (`monitors.json`)
 - **웹 UI에서 등록**: `URL 목록` 우측 상단의 **`+ URL 추가하기`**를 눌러 이름, URL, 점검 주기(초), 타임아웃(ms), 정상 표출 키워드(선택)를 입력합니다.
-- **메모장으로 미리 일괄 등록**: 프로젝트 폴더에 **`monitors.json`** 파일을 만들고([monitors.example.json](../monitors.example.json) 복사 가능) 아래 형식으로 사이트를 적어두면 `SiteScan.bat` 실행 시 자동으로 전부 등록됩니다.
-  ```json
-  [
-    {
-      "name": "회사 메인",
-      "url": "https://example.com/",
-      "intervalSec": 10,
-      "timeoutMs": 5000,
-      "allowPrivateHosts": false
-    }
-  ]
-  ```
+- **메모장으로 미리 일괄 등록 (`monitors.json`)**: 프로젝트 폴더에 **`monitors.json`** 파일을 만들고([monitors.example.json](../monitors.example.json) 복사 가능) 아래 형식으로 사이트를 적어두면 `SiteScan.bat` 실행 시 자동으로 전부 등록됩니다.
+
+#### `monitors.json` 설정 항목 상세
+
+| 필드명 | 필수 | 타입 | 기본값 | 설명 및 허용 범위 |
+|---|---|---|---|---|
+| `name` | **필수** | 문자열 | — | 화면에 표시될 사이트 이름 (1~160자, 예: `"사내 포털"`) |
+| `url` | **필수** | 문자열 | — | 점검할 대상 URL (`http://` 또는 `https://` 포함) |
+| `intervalSec` | 선택 | 정수 | `5` | 응답 점검 주기(초). `1` ~ `86400` 사이 (예: `10` = 10초마다 점검) |
+| `timeoutMs` | 선택 | 정수 | `5000` | 응답 대기 제한 시간(밀리초). `100` ~ `120000` 사이 (예: `5000` = 5초) |
+| `allowPrivateHosts` | 선택 | 불리언 | `false` | `true`로 설정 시 `localhost`, `127.0.0.1`, `10.x.x.x`, `192.168.x.x` 등 **사내망/사설 IP** 점검 허용 |
+| `expectedKeyword` | 선택 | 문자열 | 없음 | 응답 HTML 본문에 반드시 포함되어야 하는 문구(예: `"로그인"`). 누락 시 `200 OK`여도 **장애(DOWN)**로 판정 |
+| `paused` | 선택 | 불리언 | `false` | `true`로 설정 시 목록에 등록만 해두고 자동 점검은 일시정지 상태로 시작 |
+
+#### `monitors.json` 작성 예시 (외부 사이트 + 사내망 + 키워드 검사)
+```json
+[
+  {
+    "name": "회사 메인 홈페이지",
+    "url": "https://example.com/",
+    "intervalSec": 10,
+    "timeoutMs": 5000,
+    "allowPrivateHosts": false,
+    "expectedKeyword": "회사명"
+  },
+  {
+    "name": "사내 그룹웨어 (내부 IP)",
+    "url": "http://192.168.0.10:8080/login",
+    "intervalSec": 5,
+    "timeoutMs": 3000,
+    "allowPrivateHosts": true
+  },
+  {
+    "name": "점검 예정 서버 (일시정지)",
+    "url": "https://staging.example.com/",
+    "intervalSec": 30,
+    "timeoutMs": 5000,
+    "allowPrivateHosts": false,
+    "paused": true
+  }
+]
+```
+
+> **주의사항**:
+> - 마지막 항목 뒤에 쉼표(`,`)가 남으면 JSON 문법 오류로 읽히지 않습니다.
+> - 같은 `url`이 이미 `site-scan.db`에 있으면 중복 등록되지 않습니다.
+> - 웹 UI에서 사이트를 추가·삭제·일시정지하거나 전체 점검 주기를 바꾸면 `monitors.json`에도 자동 반영됩니다.
 - UI에서 사이트를 추가·삭제·일시정지하면 `site-scan.db`와 `monitors.json`에 동시에 동기화되어 재시작해도 그대로 유지됩니다.
 - **`가져오기` / `내보내기`** 버튼으로 JSON 파일 백업 및 일괄 등록도 가능합니다.
 
