@@ -105,6 +105,14 @@ const MONITORS_FILE_HEADER = `// ===============================================
 //   allowPrivateHosts (선택, 기본 false) 사내망/사설 IP(localhost, 192.168.x.x 등) 허용 여부
 //   expectedKeyword   (선택)             HTML 본문에 꼭 포함돼야 할 단어 (없으면 장애 판정)
 //   paused            (선택, 기본 false) true 시 등록만 하고 자동 점검 일시정지
+//
+// [부하 조절]
+//   화면 캡처 기본값: 대상당 5분, 동시 1개 브라우저
+//   SITE_SCAN_DISABLE_SCREENSHOTS=1          -> 자동 화면 캡처 끄기
+//   SITE_SCAN_SCREENSHOT_INTERVAL_MS=600000  -> 10분마다 캡처
+//   SITE_SCAN_SCREENSHOT_CONCURRENCY=1       -> 동시 캡처 1개
+//   SITE_SCAN_MONITOR_CONCURRENCY=2          -> 동시 HTTP 점검 2개
+//   사이트가 많으면 intervalSec를 30~60초로 올리거나 paused: true 사용
 // ============================================================================
 `;
 

@@ -1,6 +1,6 @@
 # SiteScan Studio 상세 사용자 가이드
 
-이 문서는 **SiteScan Studio**의 설치, 화면별 기능, 사전 URL 등록(`monitors.json`), DB 장애 로그 조회, 라이브 월보드 운영, 사이트 스캐너 사용법을 단계별로 설명합니다.
+이 문서는 **SiteScan Studio**의 설치, 화면별 기능, 사전 URL 등록(`monitors.json`), DB 장애 로그 조회, 라이브 월보드 운영, 사이트 스캐너 사용법을 단계별로 설명합니다. 모든 설정의 기본값·허용 범위는 [설정 레퍼런스](./CONFIGURATION.md)를 참고하세요.
 
 ---
 

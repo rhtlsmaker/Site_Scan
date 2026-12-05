@@ -5,6 +5,8 @@
 
 > 자세한 사용 방법과 화면별 안내는 [사용자 가이드 (docs/GUIDE.md)](./docs/GUIDE.md)를 참고하세요.
 >
+> 모든 설정의 기본값·허용 범위는 [설정 레퍼런스 (docs/CONFIGURATION.md)](./docs/CONFIGURATION.md)에 정리되어 있습니다.
+>
 > 두 스캐너의 구조·분류·결과 표시 방식은 [스캐너 아키텍처 (docs/SCANNER_ARCHITECTURE.md)](./docs/SCANNER_ARCHITECTURE.md)에 정리되어 있습니다.
 
 ---
