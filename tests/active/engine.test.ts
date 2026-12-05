@@ -26,14 +26,16 @@ describe('active scan profiles and registry', () => {
 
   it('expands normal and aggressive profiles without implicitly enabling destruction', () => {
     const normal = resolveActiveScanOptions({ targetUrl: 'https://example.invalid/' });
-    expect(normal.maxRequests).toBe(300);
+    expect(normal.maxRequests).toBe(500);
     expect(normal.probes).toContain('sensitive-paths');
+    expect(normal.probes).toContain('hidden-pages');
+    expect(normal.probes).toContain('port-scan');
     expect(normal.probes).toContain('sql-injection');
     expect(normal.probes).not.toContain('host-header-injection');
     expect(normal.destructive).toBe(false);
 
     const aggressive = resolveActiveScanOptions({ targetUrl: 'https://example.invalid/', intensity: 'aggressive' });
-    expect(aggressive.maxRequests).toBe(800);
+    expect(aggressive.maxRequests).toBe(1200);
     expect(aggressive.probes).toContain('host-header-injection');
     expect(aggressive.probes).toContain('crlf-injection');
     expect(aggressive.destructive).toBe(false);

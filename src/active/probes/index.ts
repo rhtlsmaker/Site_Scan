@@ -5,6 +5,8 @@ import { openRedirectProbe } from './open-redirect.js';
 import { reflectedXssProbe } from './reflected-xss.js';
 import { apiDocsGraphqlProbe } from './api-docs-graphql.js';
 import { wafFingerprintProbe } from './waf-fingerprint.js';
+import { portScanProbe } from './port-scan.js';
+import { hiddenPagesProbe } from './hidden-pages.js';
 import { tlsCertificateProbe } from './tls-certificate.js';
 import { sqlInjectionProbe } from './sql-injection.js';
 import { pathTraversalProbe } from './path-traversal.js';
@@ -25,10 +27,12 @@ export const activeProbeRegistry: ActiveProbe[] = [
   reflectedXssProbe,
   apiDocsGraphqlProbe,
   wafFingerprintProbe,
+  portScanProbe,
   tlsCertificateProbe,
   sqlInjectionProbe,
   pathTraversalProbe,
   sensitivePathsProbe,
+  hiddenPagesProbe,
   jwtAnalysisProbe,
   directoryListingProbe,
   debugExposureProbe,
@@ -45,10 +49,12 @@ export {
   reflectedXssProbe,
   apiDocsGraphqlProbe,
   wafFingerprintProbe,
+  portScanProbe,
   tlsCertificateProbe,
   sqlInjectionProbe,
   pathTraversalProbe,
   sensitivePathsProbe,
+  hiddenPagesProbe,
   jwtAnalysisProbe,
   directoryListingProbe,
   debugExposureProbe,

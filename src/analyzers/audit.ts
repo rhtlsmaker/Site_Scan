@@ -898,6 +898,13 @@ function buildHtmlAuditFindings(
  */
 export class PageAnalyzer implements IPageAnalyzer {
   analyze(input: PageAnalysisInput): PageAnalysisOutput {
+    const features = input.features ?? {
+      headers: true,
+      cookies: true,
+      html: true,
+      quality: true,
+      technologies: true,
+    };
     const headers = lowercaseHeaders(input.headers);
     const $ = isHtmlContent(input.contentType, input.body) ? cheerio.load(input.body) : undefined;
     const documentBaseUrl = $ !== undefined ? getDocumentBaseUrl($, input.finalUrl) : input.finalUrl;
@@ -909,13 +916,17 @@ export class PageAnalyzer implements IPageAnalyzer {
       $ !== undefined ? extractAssets($, input.finalUrl, input.allowedHosts, documentBaseUrl) : [];
     const inlineScripts = $ !== undefined ? extractInlineScripts($) : [];
 
-    const headerEval = evaluateHeaders(input.finalUrl, headers);
-    const cookieEval = evaluateCookies(input.finalUrl, input.setCookies);
-    const standardPath = evaluateStandardPath(input.finalUrl, input.statusCode);
-    const technologies = fingerprintTechnologies(headers, $, input.setCookies);
-    const qualityFindings = buildQualityFindings(input, meta);
+    const headerEval = features.headers
+      ? evaluateHeaders(input.finalUrl, headers)
+      : { report: { present: {}, missing: [] }, findings: [] };
+    const cookieEval = features.cookies
+      ? evaluateCookies(input.finalUrl, input.setCookies)
+      : { issues: [], findings: [] };
+    const standardPath = features.quality ? evaluateStandardPath(input.finalUrl, input.statusCode) : undefined;
+    const technologies = features.technologies ? fingerprintTechnologies(headers, $, input.setCookies) : [];
+    const qualityFindings = features.quality ? buildQualityFindings(input, meta) : [];
     const htmlFindings =
-      $ !== undefined && meta !== undefined
+      features.html && $ !== undefined && meta !== undefined
         ? buildHtmlAuditFindings(input, $, meta, documentBaseUrl)
         : [];
 

@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import type { ActiveScanResult } from '../../../src/active/types.js';
+import type { ActiveScanResult, ActiveProbeName } from '../../../src/active/types.js';
 import type { AttackJobInfo, AttackProgressEvent, AttackStartRequest } from '../../../src/types/ui.js';
 import {
   cancelAttack,
@@ -16,23 +16,58 @@ const initialForm = {
   targetUrl: '',
   allowPrivateHosts: false,
   intensity: 'normal' as 'light' | 'normal' | 'aggressive',
-  maxRequests: 300,
+  maxRequests: 500,
   rateLimitMs: 150,
   concurrency: 4,
   timeoutMs: 10000,
+  ports: '',
   destructive: false,
 };
 
 const intensityHelp: Record<(typeof initialForm)['intensity'], string> = {
   light: 'OPTIONS · CORS · 오픈 리다이렉트 · 반사 XSS · API 문서 · WAF · TLS',
-  normal: 'Light + SQLi · 경로 traversal · 민감 경로 · JWT · 디렉터리 리스팅 · 디버그 · 소스맵',
-  aggressive: 'Normal + TRACE · 시간 기반 SQLi · 전체 경로 목록 · Host header · CRLF',
+  normal: 'Light + SQLi · 경로 traversal · 민감/숨겨진 경로 · 포트/서비스 · JWT · 디렉터리 리스팅 · 디버그 · 소스맵',
+  aggressive: 'Normal + TRACE · 시간 기반 SQLi · 전체 경로/포트 · Host header · CRLF',
 };
 
 const intensityBudgets: Record<(typeof initialForm)['intensity'], number> = {
   light: 80,
-  normal: 300,
-  aggressive: 800,
+  normal: 500,
+  aggressive: 1200,
+};
+
+const PROBE_GROUPS: Array<{ title: string; probes: ActiveProbeName[] }> = [
+  { title: 'HTTP · 인젝션', probes: ['http-methods', 'cors', 'open-redirect', 'reflected-xss', 'sql-injection', 'path-traversal', 'host-header-injection', 'crlf-injection'] },
+  { title: '노출 · 탐색', probes: ['sensitive-paths', 'hidden-pages', 'api-docs-graphql', 'directory-listing', 'debug-exposure', 'source-map-exposure', 'login-admin-surface'] },
+  { title: '인프라 · 인증', probes: ['port-scan', 'tls-certificate', 'jwt-analysis', 'waf-fingerprint'] },
+];
+
+const PROBE_LABELS: Record<ActiveProbeName, string> = {
+  'http-methods': 'HTTP 메서드 (OPTIONS/TRACE)',
+  cors: 'CORS 정책',
+  'open-redirect': '오픈 리다이렉트',
+  'reflected-xss': '반사 XSS',
+  'sql-injection': 'SQL 인젝션',
+  'path-traversal': '경로 traversal / LFI',
+  'sensitive-paths': '민감 파일 경로',
+  'hidden-pages': '숨겨진 디렉터리',
+  'api-docs-graphql': 'API 문서 · GraphQL',
+  'jwt-analysis': 'JWT 분석',
+  'tls-certificate': 'TLS 인증서',
+  'waf-fingerprint': 'WAF fingerprint',
+  'port-scan': '포트 / 서비스 스캔',
+  'host-header-injection': 'Host header injection',
+  'crlf-injection': 'CRLF injection',
+  'directory-listing': '디렉터리 리스팅',
+  'debug-exposure': '디버그 · 스택트레이스',
+  'source-map-exposure': '소스맵 노출',
+  'login-admin-surface': '로그인 · 관리자 surface',
+};
+
+const PROFILE_PROBES: Record<(typeof initialForm)['intensity'], ActiveProbeName[]> = {
+  light: ['http-methods', 'cors', 'open-redirect', 'reflected-xss', 'api-docs-graphql', 'waf-fingerprint', 'tls-certificate'],
+  normal: ['http-methods', 'cors', 'open-redirect', 'reflected-xss', 'sql-injection', 'path-traversal', 'sensitive-paths', 'hidden-pages', 'port-scan', 'api-docs-graphql', 'jwt-analysis', 'tls-certificate', 'waf-fingerprint', 'directory-listing', 'debug-exposure', 'source-map-exposure', 'login-admin-surface'],
+  aggressive: ['http-methods', 'cors', 'open-redirect', 'reflected-xss', 'sql-injection', 'path-traversal', 'sensitive-paths', 'hidden-pages', 'port-scan', 'api-docs-graphql', 'jwt-analysis', 'tls-certificate', 'waf-fingerprint', 'host-header-injection', 'crlf-injection', 'directory-listing', 'debug-exposure', 'source-map-exposure', 'login-admin-surface'],
 };
 
 function Toggle({
@@ -54,7 +89,7 @@ function Toggle({
   );
 }
 
-function launchRequest(form: typeof initialForm): AttackStartRequest {
+function launchRequest(form: typeof initialForm, probes: ActiveProbeName[]): AttackStartRequest {
   return {
     targetUrl: form.targetUrl.trim(),
     allowPrivateHosts: form.allowPrivateHosts,
@@ -63,6 +98,15 @@ function launchRequest(form: typeof initialForm): AttackStartRequest {
     rateLimitMs: form.rateLimitMs,
     concurrency: form.concurrency,
     timeoutMs: form.timeoutMs,
+    ...(form.ports.trim()
+      ? {
+          ports: form.ports
+            .split(',')
+            .map((entry) => Number(entry.trim()))
+            .filter((port) => Number.isSafeInteger(port) && port >= 1 && port <= 65535),
+        }
+      : {}),
+    probes,
     destructive: form.destructive,
   };
 }
@@ -196,6 +240,7 @@ function RecentAttacks({
 
 export function AttackScanView({ initialAttackId }: { initialAttackId?: string }) {
   const [form, setForm] = useState(initialForm);
+  const [selectedProbes, setSelectedProbes] = useState<ActiveProbeName[]>(PROFILE_PROBES.normal);
   const [submitting, setSubmitting] = useState(false);
   const [job, setJob] = useState<AttackJobInfo | null>(null);
   const [events, setEvents] = useState<AttackProgressEvent[]>([]);
@@ -222,6 +267,7 @@ export function AttackScanView({ initialAttackId }: { initialAttackId?: string }
   }, []);
 
   const isActive = Boolean(job?.active);
+  const hasProbes = selectedProbes.length > 0;
   const latest = events.at(-1);
   const requestsUsed = latest?.requestsUsed ?? job?.requestsUsed ?? 0;
   const findingsCount = latest?.findingsCount ?? job?.findingsCount ?? 0;
@@ -275,9 +321,13 @@ export function AttackScanView({ initialAttackId }: { initialAttackId?: string }
     setResult(null);
     setEvents([]);
     setStreamError('');
+    if (selectedProbes.length === 0) {
+      setError('최소 하나 이상의 스캔 기능을 선택해야 합니다.');
+      return;
+    }
     setSubmitting(true);
     try {
-      const started = await startAttack(launchRequest(form));
+      const started = await startAttack(launchRequest(form, selectedProbes));
       setJob(started);
       setNotice(`공격 스캔(${started.attackId})을 시작했습니다.`);
       void refreshRecent();
@@ -397,6 +447,7 @@ export function AttackScanView({ initialAttackId }: { initialAttackId?: string }
                 const intensity = event.currentTarget.value as typeof form.intensity;
                 update('intensity', intensity);
                 update('maxRequests', intensityBudgets[intensity]);
+                setSelectedProbes(PROFILE_PROBES[intensity]);
               }}
             >
               <option value="light">Light</option>
@@ -416,6 +467,9 @@ export function AttackScanView({ initialAttackId }: { initialAttackId?: string }
           <label className="field-label">타임아웃 (ms)
             <input type="number" min="100" value={form.timeoutMs} onChange={(event) => update('timeoutMs', Number(event.currentTarget.value))} />
           </label>
+          <label className="field-label">포트 목록 <span className="optional-label">선택</span>
+            <input type="text" placeholder="80,443,8080" value={form.ports} onChange={(event) => update('ports', event.currentTarget.value)} />
+          </label>
         </div>
         <p className="muted field-help">{intensityHelp[form.intensity]}</p>
 
@@ -430,9 +484,45 @@ export function AttackScanView({ initialAttackId }: { initialAttackId?: string }
           </div>
         </div>
 
+        <div className="option-section">
+          <div className="probe-heading">
+            <div>
+              <p className="eyebrow">스캔 기능 선택</p>
+              <h3>실행할 프로브 ({selectedProbes.length}/{PROBE_GROUPS.reduce((total, group) => total + group.probes.length, 0)})</h3>
+            </div>
+            <div className="button-row">
+              <button className="button button-quiet" type="button" onClick={() => setSelectedProbes(PROBE_GROUPS.flatMap((group) => group.probes))}>전체 선택</button>
+              <button className="button button-quiet" type="button" onClick={() => setSelectedProbes(PROFILE_PROBES[form.intensity])}>프로필 기본값</button>
+              <button className="button button-quiet" type="button" onClick={() => setSelectedProbes([])}>전체 해제</button>
+            </div>
+          </div>
+          <div className="probe-group-grid">
+            {PROBE_GROUPS.map((group) => (
+              <div className="probe-group" key={group.title}>
+                <h4>{group.title}</h4>
+                {group.probes.map((probe) => (
+                  <label className="toggle-row probe-row" key={probe}>
+                    <span>{PROBE_LABELS[probe]}</span>
+                    <input
+                      type="checkbox"
+                      checked={selectedProbes.includes(probe)}
+                      onChange={(event) => setSelectedProbes((current) =>
+                        event.currentTarget.checked
+                          ? [...new Set([...current, probe])]
+                          : current.filter((entry) => entry !== probe),
+                      )}
+                    />
+                  </label>
+                ))}
+              </div>
+            ))}
+          </div>
+          {!hasProbes && <p className="muted">최소 하나 이상의 스캔 기능을 선택하세요.</p>}
+        </div>
+
         <div className="form-footer">
           <p className="muted">리다이렉트·DNS 결과까지 대상 스코프로 검사하며, 예산을 초과하면 안전하게 중단합니다.</p>
-          <button className="button button-primary" type="submit" disabled={submitting || isActive}>
+          <button className="button button-primary" type="submit" disabled={submitting || isActive || !hasProbes}>
             {submitting ? '시작 중…' : isActive ? '스캔 진행 중' : '공격 스캔 시작'} <span aria-hidden="true">→</span>
           </button>
         </div>

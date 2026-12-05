@@ -10,6 +10,8 @@ export const ACTIVE_PROBE_NAMES = [
   'jwt-analysis',
   'tls-certificate',
   'waf-fingerprint',
+  'port-scan',
+  'hidden-pages',
   'host-header-injection',
   'crlf-injection',
   'directory-listing',
@@ -40,6 +42,12 @@ export interface ActiveScanOptions {
   concurrency?: number;
   timeoutMs?: number;
   maxBodyBytes?: number;
+  /** Enumerate common TCP ports and identify exposed services. Defaults to true for normal/aggressive profiles. */
+  portScan?: boolean;
+  /** Explicit TCP ports to scan instead of the intensity profile. */
+  ports?: number[];
+  /** Probe curated hidden directories and administrative surfaces. Defaults to true for normal/aggressive profiles. */
+  hiddenPages?: boolean;
   destructive?: boolean;
   signal?: AbortSignal;
   onProgress?: (progress: ActiveProgress) => void;
@@ -57,6 +65,9 @@ export interface ResolvedActiveScanOptions {
   concurrency: number;
   timeoutMs: number;
   maxBodyBytes: number;
+  portScan: boolean;
+  ports: number[];
+  hiddenPages: boolean;
   destructive: boolean;
   signal?: AbortSignal;
   onProgress?: (progress: ActiveProgress) => void;

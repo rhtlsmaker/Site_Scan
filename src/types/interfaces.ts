@@ -51,6 +51,14 @@ export interface ICrawler {
   close?(): Promise<void>;
 }
 
+export interface PageAnalysisFeatures {
+  headers: boolean;
+  cookies: boolean;
+  html: boolean;
+  quality: boolean;
+  technologies: boolean;
+}
+
 export interface PageAnalysisInput {
   url: string;
   finalUrl: string;
@@ -61,6 +69,7 @@ export interface PageAnalysisInput {
   body: string;
   redirectChain: FetchResponse['redirectChain'];
   allowedHosts: string[];
+  features?: PageAnalysisFeatures;
 }
 
 export interface PageAnalysisOutput {

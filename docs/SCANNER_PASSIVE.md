@@ -38,6 +38,11 @@ SiteScan Normal Scan is a bounded crawler and quality/security auditor. It uses 
 | `recon.useSitemap` | `true` | Discover pages from robots and sitemap files |
 | `recon.probeStandardPaths` | `true` | Fetch the whitelisted robots, sitemap and security.txt paths |
 | `recon.analyzeJs` | `true` | Fetch and statically inspect same-origin JS assets |
+| `recon.analyzeSecurityHeaders` | `true` | Evaluate security headers, CSP/HSTS quality, CORS |
+| `recon.analyzeCookies` | `true` | Evaluate cookie attributes and prefix rules |
+| `recon.analyzeHtml` | `true` | Run HTML security checks (mixed content, SRI, forms, etc.) |
+| `recon.analyzeQuality` | `true` | Run metadata/SEO/redirect/response quality checks |
+| `recon.fingerprintTechnologies` | `true` | Fingerprint server/framework/CDN signatures |
 | `recon.extractContent` | `true` | Extract page text/Markdown and a content hash |
 | `recon.checkExternalLinks` | `false` | Check external link status without crawling their pages |
 | `output.formats` | caller-selected | Reporter API accepts `json`, `md`, `html`, `sarif`, `csv`; existing CLI selectors retain their original formats |

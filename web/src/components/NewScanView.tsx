@@ -25,6 +25,11 @@ const initialForm = {
   useSitemap: true,
   probeStandardPaths: true,
   analyzeJs: true,
+  analyzeSecurityHeaders: true,
+  analyzeCookies: true,
+  analyzeHtml: true,
+  analyzeQuality: true,
+  fingerprintTechnologies: true,
   extractContent: true,
   archiveDir: '',
 };
@@ -89,6 +94,11 @@ export function NewScanView({
         useSitemap: form.useSitemap,
         probeStandardPaths: form.probeStandardPaths,
         analyzeJs: form.analyzeJs,
+        analyzeSecurityHeaders: form.analyzeSecurityHeaders,
+        analyzeCookies: form.analyzeCookies,
+        analyzeHtml: form.analyzeHtml,
+        analyzeQuality: form.analyzeQuality,
+        fingerprintTechnologies: form.fingerprintTechnologies,
         extractContent: form.extractContent,
       },
       ...(form.archiveDir.trim() ? { archiveDir: form.archiveDir.trim() } : {}),
@@ -183,6 +193,11 @@ export function NewScanView({
             <Toggle checked={form.useSitemap} label="sitemap.xml 탐색" onChange={(value) => update('useSitemap', value)} />
             <Toggle checked={form.probeStandardPaths} label="표준 경로 점검 (.well-known 등)" onChange={(value) => update('probeStandardPaths', value)} />
             <Toggle checked={form.analyzeJs} label="JavaScript 정적 분석" onChange={(value) => update('analyzeJs', value)} />
+            <Toggle checked={form.analyzeSecurityHeaders} label="보안 헤더 · CORS 분석" onChange={(value) => update('analyzeSecurityHeaders', value)} />
+            <Toggle checked={form.analyzeCookies} label="쿠키 보안 속성 분석" onChange={(value) => update('analyzeCookies', value)} />
+            <Toggle checked={form.analyzeHtml} label="HTML 보안 감사 (혼합 콘텐츠 · SRI 등)" onChange={(value) => update('analyzeHtml', value)} />
+            <Toggle checked={form.analyzeQuality} label="품질 · SEO · 리다이렉트 점검" onChange={(value) => update('analyzeQuality', value)} />
+            <Toggle checked={form.fingerprintTechnologies} label="기술 스택 핑거프린트" onChange={(value) => update('fingerprintTechnologies', value)} />
             <Toggle checked={form.extractContent} label="페이지 본문·Markdown 추출" onChange={(value) => update('extractContent', value)} />
           </div>
         </div>

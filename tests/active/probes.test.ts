@@ -5,6 +5,7 @@ import { runActiveScan } from '../../src/active/engine.js';
 import type { ActiveIntensity, ActiveProbeName, ActiveScanResult } from '../../src/active/types.js';
 import { startActiveFixture } from '../fixtures/active-server.js';
 import type { ActiveFixtureHandle } from '../fixtures/active-server.js';
+import { serviceNameForPort } from '../../src/active/probes/port-scan.js';
 
 let fixture: ActiveFixtureHandle;
 
@@ -337,5 +338,38 @@ describe('active probe fixture coverage', () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('discovers hidden administrative pages without soft-404 noise', async () => {
+    const result = await scan('hidden-pages', 'normal', 140);
+    expect(result.findings.some((finding) => finding.probe === 'hidden-pages')).toBe(true);
+    expect(titles(result)).toMatch(/admin|login|hidden/i);
+  });
+
+  it('maps common ports to service names before banner detection', () => {
+    expect(serviceNameForPort(21)).toBe('ftp');
+    expect(serviceNameForPort(22)).toBe('ssh');
+    expect(serviceNameForPort(443)).toBe('https');
+    expect(serviceNameForPort(3306)).toBe('mysql');
+    expect(serviceNameForPort(6379)).toBe('redis');
+    expect(serviceNameForPort(27017)).toBe('mongodb');
+  });
+
+  it('enumerates a requested TCP port and identifies its HTTP service', async () => {
+    const result = await runActiveScan({
+      targetUrl: fixture.baseUrl,
+      allowPrivateHosts: true,
+      probes: ['port-scan'],
+      ports: [fixture.port],
+      maxRequests: 10,
+      rateLimitMs: 0,
+      timeoutMs: 3000,
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.findings.some((finding) =>
+      finding.probe === 'port-scan'
+      && finding.title.includes(`Open TCP port ${fixture.port}`)
+      && /http|https/i.test(finding.title),
+    )).toBe(true);
   });
 });

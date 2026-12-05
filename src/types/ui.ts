@@ -1,5 +1,5 @@
 import type { CrawlLimits, ReconConfig, ScanResult, ScanSession, ScanStatus } from './index.js';
-import type { ActiveIntensity, ActiveScanResult } from '../active/types.js';
+import type { ActiveIntensity, ActiveProbeName, ActiveScanResult } from '../active/types.js';
 
 export interface StartScanRequest {
   targetUrl: string;
@@ -61,6 +61,10 @@ export interface AttackStartRequest {
   rateLimitMs?: number;
   concurrency?: number;
   timeoutMs?: number;
+  portScan?: boolean;
+  ports?: number[];
+  hiddenPages?: boolean;
+  probes?: ActiveProbeName[];
   destructive?: boolean;
 }
 

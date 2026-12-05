@@ -10,7 +10,7 @@ Pipeline:
 
 1. `CrawlerEngine` performs bounded BFS discovery with host scope, robots rules, sitemap traversal, query-variant limits, and checkpoints.
 2. `HttpFetcher` performs ordinary page/asset GETs, manual redirect handling, per-hop SSRF/scope validation, charset decoding, and body limits.
-3. `PageAnalyzer` evaluates headers, CSP/HSTS quality, cookies, CORS, HTML security/quality, metadata, assets, and technology signatures.
+3. `PageAnalyzer` evaluates headers, CSP/HSTS quality, cookies, CORS, HTML security/quality, metadata, assets, and technology signatures. Each stage (headers/CORS, cookies, HTML, quality, technologies) can be disabled independently through `recon` flags.
 4. `JsAnalyzer` statically inspects inline and same-origin scripts for endpoints, redacted secret candidates, source maps, and dangerous sinks. Scripts are never executed.
 5. Results are persisted in SQLite (`site_scan` tables) and exposed through `GET /api/scans/:id` and the scan explorer.
 
@@ -25,10 +25,10 @@ Pipeline:
 1. `ActiveScope` locks requests to the seed host / `allowedHosts`, rejects private address ranges unless explicitly allowed, and validates DNS results.
 2. `ActiveHttpClient` provides manual redirects, a cookie jar, request budgets, rate limiting, concurrency, timeouts, charset decoding, and a TRACE-capable raw transport.
 3. `discoverActiveSurface` retrieves the seed, robots.txt, security.txt, bounded sitemaps, and scripts, then extracts links, forms, parameters, and directories.
-4. Independent probes run in a stable registry order. Each probe emits `ActiveFinding` records only after its own verification condition passes.
+4. The requested probe list (explicit, or an intensity profile default) runs in a stable registry order. Each probe emits `ActiveFinding` records only after its own verification condition passes. The normal/aggressive profiles include a TCP port/service scan and hidden-directory discovery; the light profile stays focused on HTTP checks.
 5. `AttackJobManager` keeps session results in memory, streams progress over SSE, and serves JSON/Markdown/HTML reports.
 
-Finding identity is `ActiveFinding.id`, with `probe` as the classifier (`reflected-xss`, `sql-injection`, `sensitive-paths`, ...), a `confidence` value, and request/response evidence. IDs are SHA-256-derived from stable request/title properties, not random canaries. Evidence is redacted and bounded before storage.
+Finding identity is `ActiveFinding.id`, with `probe` as the classifier (`reflected-xss`, `sql-injection`, `sensitive-paths`, `port-scan`, `hidden-pages`, ...), a `confidence` value, and request/response evidence. IDs are SHA-256-derived from stable request/title properties, not random canaries. Evidence is redacted and bounded before storage.
 
 ## How the two are distinguished in results
 

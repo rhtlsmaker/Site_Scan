@@ -26,6 +26,16 @@ export interface ReconConfig {
   probeStandardPaths: boolean;
   /** Whether to fetch and statically inspect same-origin JS assets for endpoints and secret patterns */
   analyzeJs: boolean;
+  /** Whether to evaluate security headers and CORS policy */
+  analyzeSecurityHeaders: boolean;
+  /** Whether to evaluate cookie attributes */
+  analyzeCookies: boolean;
+  /** Whether to run HTML security and quality checks */
+  analyzeHtml: boolean;
+  /** Whether to add metadata/quality findings (title, H1, redirects, broken responses) */
+  analyzeQuality: boolean;
+  /** Whether to fingerprint server/framework technology signatures */
+  fingerprintTechnologies: boolean;
   /** Whether to extract clean text/Markdown content and compute SHA-256 hash */
   extractContent: boolean;
   /** Check external links with HEAD/GET status without crawling beyond them */
@@ -78,6 +88,11 @@ export const DEFAULT_RECON_CONFIG: ReconConfig = {
   useSitemap: true,
   probeStandardPaths: true,
   analyzeJs: true,
+  analyzeSecurityHeaders: true,
+  analyzeCookies: true,
+  analyzeHtml: true,
+  analyzeQuality: true,
+  fingerprintTechnologies: true,
   extractContent: true,
   checkExternalLinks: false,
 };

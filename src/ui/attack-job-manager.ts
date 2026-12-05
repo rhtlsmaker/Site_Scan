@@ -56,6 +56,10 @@ export class AttackJobManager {
         rateLimitMs: request.rateLimitMs,
         concurrency: request.concurrency,
         timeoutMs: request.timeoutMs,
+        portScan: request.portScan ?? true,
+        ports: request.ports,
+        hiddenPages: request.hiddenPages ?? true,
+        probes: request.probes,
         destructive: request.destructive ?? false,
       });
     } catch (error) {

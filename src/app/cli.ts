@@ -11,7 +11,8 @@ import type { ScanOverrides, ScanRunner } from './runner.js';
 import { startUiServer } from '../ui/index.js';
 import { createAttackRunner } from './attack-runner.js';
 import type { AttackRunner } from './attack-runner.js';
-import type { ActiveIntensity } from '../active/types.js';
+import type { ActiveIntensity, ActiveProbeName } from '../active/types.js';
+import { ACTIVE_PROBE_NAMES } from '../active/types.js';
 
 interface BaseOptions {
   db: string;
@@ -31,6 +32,11 @@ interface CrawlOptions extends BaseOptions {
   robots: boolean;
   sitemap: boolean;
   js: boolean;
+  headers?: boolean;
+  cookies?: boolean;
+  html?: boolean;
+  quality?: boolean;
+  technologies?: boolean;
   content: boolean;
   reportDir?: string;
   formats: string;
@@ -44,6 +50,10 @@ interface AttackOptions {
   concurrency: string;
   timeout: string;
   allowPrivateHosts?: boolean;
+  portScan?: boolean;
+  ports?: string;
+  hiddenPages?: boolean;
+  probes?: string;
   destructive?: boolean;
   reportDir: string;
   json?: boolean;
@@ -94,6 +104,22 @@ function attackIntensity(value: string): ActiveIntensity {
   throw new Error(`Invalid intensity: ${value}. Expected light, normal, or aggressive.`);
 }
 
+function parsePorts(value: string): number[] {
+  const ports = [...new Set(value.split(',').map((entry) => entry.trim()).filter(Boolean).map((entry) => Number(entry)))];
+  if (ports.length === 0 || ports.some((port) => !Number.isSafeInteger(port) || port < 1 || port > 65535)) {
+    throw new Error(`Invalid port list: ${value}. Expected comma-separated integers between 1 and 65535.`);
+  }
+  return ports;
+}
+
+function parseProbes(value: string): ActiveProbeName[] {
+  const probes = [...new Set(value.split(',').map((entry) => entry.trim()).filter(Boolean))];
+  if (probes.length === 0 || probes.some((probe) => !(ACTIVE_PROBE_NAMES as readonly string[]).includes(probe))) {
+    throw new Error(`Invalid probe list: ${value}. Expected comma-separated registered probe names.`);
+  }
+  return probes as ActiveProbeName[];
+}
+
 function crawlConfig(url: string, options: CrawlOptions): ScanConfig {
   return {
     targetUrl: url,
@@ -114,6 +140,11 @@ function crawlConfig(url: string, options: CrawlOptions): ScanConfig {
       respectRobotsTxt: options.robots,
       useSitemap: options.sitemap,
       analyzeJs: options.js,
+      analyzeSecurityHeaders: options.headers !== false,
+      analyzeCookies: options.cookies !== false,
+      analyzeHtml: options.html !== false,
+      analyzeQuality: options.quality !== false,
+      fingerprintTechnologies: options.technologies !== false,
       extractContent: options.content,
     },
     output: {
@@ -155,6 +186,11 @@ export function createCli(
     .option('--no-robots', 'Ignore robots.txt disallow rules')
     .option('--no-sitemap', 'Disable sitemap discovery')
     .option('--no-js', 'Disable static JavaScript analysis')
+    .option('--no-headers', 'Disable security header/CORS analysis')
+    .option('--no-cookies', 'Disable cookie attribute analysis')
+    .option('--no-html', 'Disable HTML security audit')
+    .option('--no-quality', 'Disable quality/SEO/redirect checks')
+    .option('--no-technologies', 'Disable technology fingerprinting')
     .option('--no-content', 'Disable content extraction')
     .option('--db <path>', 'SQLite database path', 'site-scan.db')
     .option('--report-dir <dir>', 'Report output directory')
@@ -179,6 +215,10 @@ export function createCli(
     .option('--concurrency <n>', 'Maximum concurrent requests', '4')
     .option('--timeout <ms>', 'Per-request timeout', '10000')
     .option('--allow-private-hosts', 'Allow localhost and private-network targets', false)
+    .option('--no-port-scan', 'Disable TCP port/service enumeration')
+    .option('--ports <list>', 'Comma-separated TCP ports to scan instead of the intensity profile')
+    .option('--no-hidden-pages', 'Disable hidden directory enumeration')
+    .option('--probes <list>', 'Comma-separated probe names to run instead of the intensity profile')
     .option('--destructive', 'Enable state-changing PUT, DELETE, and PATCH probes', false)
     .option('--report-dir <dir>', 'Report output directory', './reports')
     .option('--json', 'Print the result as JSON')
@@ -191,6 +231,10 @@ export function createCli(
         concurrency: integerOption(options.concurrency, '--concurrency', 1),
         timeoutMs: integerOption(options.timeout, '--timeout', 1),
         allowPrivateHosts: Boolean(options.allowPrivateHosts),
+        portScan: options.portScan !== false,
+        ports: options.ports === undefined ? undefined : parsePorts(options.ports),
+        hiddenPages: options.hiddenPages !== false,
+        probes: options.probes === undefined ? undefined : parseProbes(options.probes),
         destructive: Boolean(options.destructive),
         reportDir: options.reportDir,
       });

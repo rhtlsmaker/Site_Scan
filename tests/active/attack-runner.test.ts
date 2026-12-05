@@ -105,6 +105,10 @@ describe('active reports and CLI', () => {
       concurrency: 2,
       timeoutMs: 5000,
       allowPrivateHosts: true,
+      portScan: true,
+      ports: undefined,
+      hiddenPages: true,
+      probes: undefined,
       destructive: false,
       reportDir: directory,
     });

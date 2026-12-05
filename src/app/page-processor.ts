@@ -98,6 +98,13 @@ export class PageProcessor {
         body: response.body,
         redirectChain: response.redirectChain,
         allowedHosts: this.allowedHosts,
+        features: {
+          headers: this.config.recon.analyzeSecurityHeaders ?? true,
+          cookies: this.config.recon.analyzeCookies ?? true,
+          html: this.config.recon.analyzeHtml ?? true,
+          quality: this.config.recon.analyzeQuality ?? true,
+          technologies: this.config.recon.fingerprintTechnologies ?? true,
+        },
       });
     } catch (error) {
       problems.push(`Analysis failed: ${describeError(error)}`);

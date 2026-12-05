@@ -37,9 +37,8 @@
   - **`전체 N개 모아보기`** 갤러리 뷰와 **`⛶ 전체 화면`(Fullscreen)** 모드를 지원합니다.
 
 ### 3. 일반 스캐너 (패시브 크롤링 · 품질 · 보안 감사)
-- **새 스캔**:
-  - 최대 탐색 깊이(`Depth`), 최대 페이지 수, 동시 요청 수(`Concurrency`), 요청 간격 제한(`Rate limit`), 타임아웃, `robots.txt` 준수, `sitemap.xml` 탐색, 표준 경로 점검(`.well-known` 등), JavaScript 정적 분석, 본문/Markdown 추출 옵션을 설정해 로컬에서 실행합니다.
-  - 실시간 SSE 진행률 스트림과 **일시정지(체크포인트 저장) / 이어서 스캔(Resume)**을 지원합니다.
+- **새 스캔**: 깊이, 최대 페이지 수, 동시성, rate limit, 타임아웃을 설정하고 실시간 SSE 진행률·일시정지(체크포인트)·이어서 스캔을 지원합니다.
+- **분석 항목 선택**: 보안 헤더·CORS, 쿠키, HTML 보안 감사, 품질·SEO, 기술 스택, JS 정적 분석, 본문 추출을 각각 켜고 끌 수 있습니다. `robots.txt`/sitemap/표준 경로 탐색도 개별 선택합니다.
 - **정확한 텍스트 디코딩**: 응답 `Content-Type` charset → HTML `<meta charset>` → UTF-8 순서로 디코딩하며 `euc-kr`/`cp949`, `shift_jis`, `gb18030`, `windows-1252` 등을 지원합니다.
 - **스캔 결과 탐색기 (6개 분석 탭 + 리포트 다운로드)**:
   - **페이지**: 수집된 모든 URL, HTTP 상태코드, 응답시간, 리다이렉트 횟수, 오류
@@ -53,14 +52,16 @@
 
 ### 4. 공격 스캐너 (액티브 · 증거 기반 검증)
 - **별도 엔진**: 패시브 파이프라인과 분리된 `src/active/**` 엔진. `공격 스캔` 메뉴 또는 CLI `attack` 명령으로 실행합니다.
-- **17개 프로브**:
+- **19개 프로브**:
   - HTTP 메서드(`OPTIONS`/`TRACE`, 파괴적 모드에서 `PUT`/`DELETE`/`PATCH`)
   - CORS 반사·credentials·wildcard, 오픈 리다이렉트, 반사 XSS(HTML/속성/스크립트 컨텍스트)
   - SQL 인젝션(에러 기반·Boolean 차분·aggressive 시간 기반), 경로 traversal/LFI
-  - 민감 경로 discovery(VCS·env·backup·admin·actuator·CI·DB dump), API 문서/GraphQL introspection
-  - JWT 분석, TLS 인증서, WAF fingerprint, Host header/CRLF(aggressive)
+  - 민감 경로 discovery(VCS·env·backup·admin·actuator·CI·DB dump), **숨겨진 디렉터리 탐색**(admin/backup/config/API docs/debug/uploads/VCS)
+  - **포트/서비스 스캔**: FTP(21), SSH(22), Telnet(23), SMTP(25), DNS(53), HTTP(80), POP3(110), IMAP(143), HTTPS(443), SMB(445), MSSQL(1433), Oracle(1521), MySQL(3306), RDP(3389), PostgreSQL(5432), VNC(5900), Redis(6379), Kubernetes(6443), Elasticsearch(9200), Memcached(11211), MongoDB(27017) 등 포트별 서비스 매핑과 배너·TLS·HTTP 서버 헤더 식별
+  - API 문서/GraphQL introspection, JWT 분석, TLS 인증서, WAF fingerprint, Host header/CRLF(aggressive)
   - 디렉터리 리스팅, 디버그/스택트레이스, 소스맵 노출, 로그인/관리자 surface
-- **강도 프로필**: `light`(약 80 요청) / `normal`(약 300) / `aggressive`(약 800). 공유 요청 예산·호스트별 rate limit·동시성 상한·타임아웃을 강제합니다.
+- **스캔 기능 선택**: 공격 스캔 화면에서 19개 프로브를 그룹별 체크박스로 개별 선택하거나 `Light`/`Normal`/`Aggressive` 프로필 기본값·전체 선택/해제를 사용합니다. 선택한 프로브만 실행되며, 요청 예산은 선택 항목과 무관하게 강제됩니다.
+- **강도 프로필**: `light`(80 요청) / `normal`(500 요청) / `aggressive`(1,200 요청). 공유 요청 예산·호스트별 rate limit·동시성 상한·타임아웃을 강제합니다.
 - **스코프 고정**: seed 호스트와 `allowedHosts` 밖으로 나가는 요청·리다이렉트를 차단하고, DNS 결과가 사설/루프백 대역이면 기본 차단합니다. `allowPrivateHosts`로 로컬 fixture 테스트가 가능합니다.
 - **증거 모델**: 각 발견 항목에 `severity`, `confidence`, `probe`, 요청/응답 증거, CWE/OWASP, remediation을 포함합니다. 시크릿·JWT는 저장 전에 마스킹되고 증거 길이는 제한됩니다.
 - **파괴적 프로브 분리**: `PUT`/`DELETE`/`PATCH`는 `destructive` 옵션을 명시해야만 전송합니다. `aggressive` 강도만으로는 활성화되지 않습니다.
@@ -142,7 +143,7 @@ Site_Scan/
 ├── src/
 │   ├── crawler/             # HTTP Fetcher, Rate Limiter, robots.txt, 크롤러 엔진
 │   ├── analyzers/           # 보안 헤더/쿠키, 품질 감사, JS 정적 분석, 본문 추출
-│   ├── active/              # 액티브 스캐너 엔진, 스코프 가드, 17개 프로브
+│   ├── active/              # 액티브 스캐너 엔진, 스코프 가드, 19개 프로브
 │   ├── storage/             # SQLite 스캔 세션·체크포인트·Diff 저장소
 │   ├── reporter/            # JSON / Markdown / HTML / SARIF / CSV 리포터 & 아카이버
 │   ├── app/                 # CLI 진입점, 스캔 러너, 공격 러너, SSRF 호스트 가드

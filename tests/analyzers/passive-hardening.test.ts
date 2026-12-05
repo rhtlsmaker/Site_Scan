@@ -608,4 +608,16 @@ describe('grades and report renderers', () => {
     expect(csv).toContain('"a ""quoted"" value"');
     expect(csv.startsWith('"id","category","severity"')).toBe(true);
   });
+
+  it('allows every page analysis stage to be disabled independently', () => {
+    const output = new PageAnalyzer().analyze(makeInput({
+      headers: { 'content-type': 'text/html; charset=utf-8', server: 'nginx', 'x-powered-by': 'Express' },
+      setCookies: ['session=abc123'],
+      features: { headers: false, cookies: false, html: false, quality: false, technologies: false },
+    }));
+    expect(output.findings).toEqual([]);
+    expect(output.securityHeaders).toEqual({ present: {}, missing: [] });
+    expect(output.cookieIssues).toEqual([]);
+    expect(output.technologies).toEqual([]);
+  });
 });

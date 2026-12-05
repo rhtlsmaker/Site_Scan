@@ -14,7 +14,7 @@ import type {
   ResolvedActiveScanOptions,
 } from './types.js';
 
-const PROFILE_BUDGETS: Record<ActiveIntensity, number> = { light: 80, normal: 300, aggressive: 800 };
+const PROFILE_BUDGETS: Record<ActiveIntensity, number> = { light: 80, normal: 500, aggressive: 1200 };
 const LIGHT_PROBES = [
   'http-methods',
   'cors',
@@ -28,6 +28,8 @@ const NORMAL_ADDITIONS = [
   'sql-injection',
   'path-traversal',
   'sensitive-paths',
+  'hidden-pages',
+  'port-scan',
   'jwt-analysis',
   'directory-listing',
   'debug-exposure',
@@ -72,6 +74,14 @@ export function resolveActiveScanOptions(options: ActiveScanOptions): ResolvedAc
     throw new Error('One or more requested active probes are not registered.');
   }
   const selected = new Set(requestedProbes);
+  const portScan = options.portScan ?? true;
+  const hiddenPages = options.hiddenPages ?? true;
+  const ports = [...new Set(options.ports ?? [])];
+  if (ports.some((port) => !Number.isSafeInteger(port) || port < 1 || port > 65535)) {
+    throw new Error('ports must contain integers between 1 and 65535.');
+  }
+  if (!portScan) selected.delete('port-scan');
+  if (!hiddenPages) selected.delete('hidden-pages');
   return {
     targetUrl,
     allowedHosts: [...new Set(options.allowedHosts ?? [])].sort(),
@@ -82,6 +92,9 @@ export function resolveActiveScanOptions(options: ActiveScanOptions): ResolvedAc
     concurrency: numberOption(options.concurrency, 4, 'concurrency', 1),
     timeoutMs: numberOption(options.timeoutMs, 10_000, 'timeoutMs', 1),
     maxBodyBytes: numberOption(options.maxBodyBytes, 2 * 1024 * 1024, 'maxBodyBytes', 1),
+    portScan,
+    ports,
+    hiddenPages,
     destructive: options.destructive ?? false,
     signal: options.signal,
     onProgress: options.onProgress,

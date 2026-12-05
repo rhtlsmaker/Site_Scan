@@ -6,6 +6,7 @@ import { AttackJobError } from './attack-job-manager.js';
 import type { SiteMonitorManager } from './monitor-manager.js';
 import type { MonitorLogStatusFilter, MonitorTargetInput } from './monitor-types.js';
 import { isAllowedOrigin } from './security.js';
+import { ACTIVE_PROBE_NAMES } from '../active/types.js';
 import type { AttackStartRequest, ResumeScanRequest, StartScanRequest } from '../types/index.js';
 
 const jsonHeaders = { 'Content-Type': 'application/json; charset=utf-8' };
@@ -48,6 +49,10 @@ function validAttackStart(value: unknown): value is AttackStartRequest {
     (value.rateLimitMs === undefined || typeof value.rateLimitMs === 'number') &&
     (value.concurrency === undefined || typeof value.concurrency === 'number') &&
     (value.timeoutMs === undefined || typeof value.timeoutMs === 'number') &&
+    (value.portScan === undefined || typeof value.portScan === 'boolean') &&
+    (value.ports === undefined || (Array.isArray(value.ports) && value.ports.every((port) => typeof port === 'number'))) &&
+    (value.hiddenPages === undefined || typeof value.hiddenPages === 'boolean') &&
+    (value.probes === undefined || (Array.isArray(value.probes) && value.probes.every((probe) => typeof probe === 'string' && (ACTIVE_PROBE_NAMES as readonly string[]).includes(probe)))) &&
     (value.destructive === undefined || typeof value.destructive === 'boolean');
 }
 
