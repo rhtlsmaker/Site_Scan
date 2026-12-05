@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type {
   AssetInfo,
   FetchRequest,
@@ -118,7 +119,11 @@ export class PageProcessor {
           continue;
         }
         try {
-          this.recordJsResult(this.jsAnalyzer.analyze({ sourceUrl: pageUrl, code }), jsResults, jsFindings);
+          this.recordJsResult(
+            this.withScriptMetadata(this.jsAnalyzer.analyze({ sourceUrl: pageUrl, code }), code, true, pageUrl),
+            jsResults,
+            jsFindings,
+          );
         } catch (error) {
           problems.push(`Inline script analysis failed: ${describeError(error)}`);
         }
@@ -133,7 +138,11 @@ export class PageProcessor {
           const script = await this.fetcher.fetch(this.buildScriptRequest(scriptUrl));
           if (isUsableScript(script)) {
             const result = this.jsAnalyzer.analyze({ sourceUrl: script.finalUrl || scriptUrl, code: script.body });
-            this.recordJsResult(result, jsResults, jsFindings);
+            this.recordJsResult(
+              this.withScriptMetadata(result, script.body, false, script.finalUrl || scriptUrl),
+              jsResults,
+              jsFindings,
+            );
           }
         } catch (error) {
           problems.push(`Script analysis failed for ${scriptUrl}: ${describeError(error)}`);
@@ -160,6 +169,16 @@ export class PageProcessor {
       findings: [...analysis.findings, ...jsFindings],
       jsResults,
       technologies: analysis.technologies,
+      responseHeaders: Object.fromEntries(
+        Object.entries(response.headers).filter(([name]) => name.toLowerCase() !== 'set-cookie'),
+      ),
+      ...(response.body !== ''
+        ? {
+            bodyPreview: response.body.slice(0, 8192),
+            bodyPreviewTruncated: response.body.length > 8192,
+            bodyHash: createHash('sha256').update(response.body).digest('hex'),
+          }
+        : {}),
     };
     if (response.skippedBinary) {
       page.skippedBinary = true;
@@ -195,11 +214,24 @@ export class PageProcessor {
   }
 
   private recordJsResult(result: JsAnalysisResult, results: JsAnalysisResult[], findings: SecurityFinding[]): void {
-    if (result.endpoints.length === 0 && result.secretCandidates.length === 0) {
+    if (result.endpoints.length === 0 && result.secretCandidates.length === 0 && !result.dangerousSinks?.length) {
       return;
     }
     results.push(result);
     findings.push(...this.jsAnalyzer.toFindings(result));
+  }
+
+  private withScriptMetadata(result: JsAnalysisResult, code: string, inline: boolean, sourceUrl: string): JsAnalysisResult {
+    const bytes = Buffer.byteLength(code, 'utf8');
+    return {
+      ...result,
+      sourceUrl,
+      inline,
+      sizeBytes: bytes,
+      contentHash: createHash('sha256').update(code).digest('hex'),
+      preview: maskScriptPreview(code.slice(0, 1600)),
+      previewTruncated: code.length > 1600,
+    };
   }
 
   private collectSameOriginScripts(assets: AssetInfo[], pageUrl: string): string[] {
@@ -248,6 +280,13 @@ function originOf(rawUrl: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function maskScriptPreview(code: string): string {
+  return code.replace(
+    /((?:api[_-]?key|apikey|client[_-]?secret|secret|access[_-]?token|auth[_-]?token|token|password|passwd|private[_-]?key)["']?\s*[:=]\s*["'])([^"'\n]{4,})(["'])/gi,
+    '$1[REDACTED]$3',
+  );
 }
 
 function isUsableScript(response: FetchResponse): boolean {

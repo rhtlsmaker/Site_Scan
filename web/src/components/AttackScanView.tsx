@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { ActiveScanResult, ActiveProbeName } from '../../../src/active/types.js';
 import type { AttackJobInfo, AttackProgressEvent, AttackStartRequest } from '../../../src/types/ui.js';
+import { localizeActiveFinding } from '../../../src/reporter/finding-i18n.js';
 import {
   cancelAttack,
   fetchAttackDetail,
@@ -113,11 +114,11 @@ function launchRequest(form: typeof initialForm, probes: ActiveProbeName[]): Att
 
 function SeveritySummary({ result }: { result: ActiveScanResult }) {
   const items: Array<['critical' | 'high' | 'medium' | 'low' | 'info', string]> = [
-    ['critical', 'Critical'],
-    ['high', 'High'],
-    ['medium', 'Medium'],
-    ['low', 'Low'],
-    ['info', 'Info'],
+    ['critical', '치명적'],
+    ['high', '높음'],
+    ['medium', '중간'],
+    ['low', '낮음'],
+    ['info', '정보'],
   ];
   return (
     <div className="kpi-grid">
@@ -169,15 +170,17 @@ function FindingList({ result }: { result: ActiveScanResult }) {
       </div>
       {findings.length === 0 && <p className="empty-state">조건에 해당하는 결과가 없습니다.</p>}
       <div className="finding-list">
-        {findings.map((finding) => (
+        {findings.map((finding) => {
+          const localized = localizeActiveFinding(finding);
+          return (
           <article className="finding-card" key={finding.id}>
             <div className="finding-top">
               <span className={`severity-badge severity-${finding.severity}`}>{finding.severity}</span>
-              <span className="category-label">{finding.probe}</span>
+              <span className="category-label">{localized.category}</span>
               <span className="category-label">{finding.confidence} confidence</span>
             </div>
-            <h4>{finding.title}</h4>
-            <p>{finding.description}</p>
+            <h4>{localized.title}</h4>
+            <p>{localized.description}</p>
             <a className="target-link" href={finding.url} target="_blank" rel="noreferrer">{finding.url}</a>
             {(finding.cwe || finding.owasp) && (
               <p className="muted">
@@ -186,11 +189,12 @@ function FindingList({ result }: { result: ActiveScanResult }) {
                 {finding.owasp && <span>{finding.owasp}</span>}
               </p>
             )}
-            <p className="muted">{finding.remediation}</p>
-            {finding.requestEvidence && <pre className="evidence-box">{finding.requestEvidence}</pre>}
-            {finding.responseEvidence && <pre className="evidence-box">{finding.responseEvidence}</pre>}
+            <p className="muted">{localized.remediation}</p>
+            {finding.requestEvidence && <><span className="evidence-label">요청 · 페이로드</span><pre className="evidence-box">{finding.requestEvidence}</pre></>}
+            {finding.responseEvidence && <><span className="evidence-label">응답 데이터</span><pre className="evidence-box">{finding.responseEvidence}</pre></>}
           </article>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

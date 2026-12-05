@@ -88,6 +88,16 @@ export interface JsAnalysisResult {
   endpoints: JsEndpoint[];
   secretCandidates: JsSecretCandidate[];
   dangerousSinks?: JsDangerousSink[];
+  /** True when the analyzed source was an inline script on the page. */
+  inline?: boolean;
+  /** UTF-8 byte size of the analyzed source. */
+  sizeBytes?: number;
+  /** SHA-256 of the analyzed source. */
+  contentHash?: string;
+  /** Bounded, secret-masked source preview for inspection. */
+  preview?: string;
+  /** True when the preview is shorter than the source. */
+  previewTruncated?: boolean;
 }
 
 export interface JsDangerousSink {
@@ -133,6 +143,13 @@ export interface PageRecord {
   technologies: TechFingerprint[];
   content?: ExtractedContent;
   securityGrade?: SecurityGrade;
+  /** Lowercased response headers minus Set-Cookie, stored for local inspection. */
+  responseHeaders?: Record<string, string>;
+  /** Bounded response-body preview for local inspection. */
+  bodyPreview?: string;
+  bodyPreviewTruncated?: boolean;
+  /** SHA-256 of the fetched response body. */
+  bodyHash?: string;
 }
 
 export interface QueuedUrl {

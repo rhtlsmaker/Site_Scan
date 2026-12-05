@@ -3,9 +3,10 @@ import { useEffect, useState } from 'react';
 import type { ScanResult, Severity } from '../../../src/types/index.js';
 import type { ScanDetailResponse } from '../../../src/types/ui.js';
 import { gradeFindings } from '../../../src/reporter/grade.js';
+import { localizeFinding } from '../../../src/reporter/finding-i18n.js';
 import { fetchScanDetail, getReportDownloadUrl } from '../api/client.js';
 
-export type ExplorerTab = 'Pages' | 'Findings' | 'Broken Links' | 'Endpoints' | 'Content' | 'Technologies';
+export type ExplorerTab = 'Pages' | 'Findings' | 'Scripts' | 'Raw Data' | 'Broken Links' | 'Endpoints' | 'Content' | 'Technologies';
 
 interface ExplorerViewProps {
   scanId: string | null;
@@ -13,10 +14,12 @@ interface ExplorerViewProps {
   initialTab?: ExplorerTab;
 }
 
-const tabs: ExplorerTab[] = ['Pages', 'Findings', 'Broken Links', 'Endpoints', 'Content', 'Technologies'];
+const tabs: ExplorerTab[] = ['Pages', 'Findings', 'Scripts', 'Raw Data', 'Broken Links', 'Endpoints', 'Content', 'Technologies'];
 const tabLabels: Record<ExplorerTab, string> = {
   Pages: '페이지',
   Findings: '보안·품질 이슈',
+  Scripts: 'JS 스크립트',
+  'Raw Data': '원본 응답',
   'Broken Links': '깨진 링크',
   Endpoints: 'JS 엔드포인트',
   Content: '추출 본문',
@@ -54,11 +57,109 @@ function FindingsPanel({ result }: { result: ScanResult }) {
         <div className="filter-row"><label>심각도<select aria-label="심각도 필터" value={severity} onChange={(event) => setSeverity(event.currentTarget.value)}><option value="all">전체 심각도</option>{severities.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
           <label>분류<select aria-label="분류 필터" value={category} onChange={(event) => setCategory(event.currentTarget.value)}><option value="all">전체 분류</option>{categories.map((item) => <option key={item} value={item}>{item}</option>)}</select></label></div>
       </div>
-      {findings.length ? <div className="finding-list">{findings.map((finding) => <article className="finding-card" key={finding.id}>
-        <div className="finding-top"><span className={`severity-badge severity-${finding.severity}`}>{finding.severity}</span><span className="category-label">{finding.category}</span></div>
-        <h4>{finding.title}</h4><p>{finding.description}</p><a className="target-link" href={finding.url} target="_blank" rel="noreferrer">{finding.url}</a>
-        {finding.evidence && <pre className="evidence-box">{finding.evidence}</pre>}
-      </article>)}</div> : <p className="empty-state">조건에 해당하는 점검 이슈가 없습니다.</p>}
+      {findings.length ? <div className="finding-list">{findings.map((finding) => {
+        const localized = localizeFinding(finding);
+        return <article className="finding-card" key={finding.id}>
+          <div className="finding-top"><span className={`severity-badge severity-${finding.severity}`}>{finding.severity}</span><span className="category-label">{localized.category}</span></div>
+          <h4>{localized.title}</h4><p>{localized.description}</p><a className="target-link" href={finding.url} target="_blank" rel="noreferrer">{finding.url}</a>
+          {finding.evidence && <pre className="evidence-box">{finding.evidence}</pre>}
+        </article>;
+      })}</div> : <p className="empty-state">조건에 해당하는 점검 이슈가 없습니다.</p>}
+    </div>
+  );
+}
+
+function formatBytes(value: number | undefined): string {
+  if (value === undefined) return '—';
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function ScriptsPanel({ result }: { result: ScanResult }) {
+  const scripts = result.pages.flatMap((page) => page.jsResults);
+  return (
+    <div className="view-stack compact-stack">
+      <div className="toolbar">
+        <div><h3>JavaScript 스크립트 데이터</h3><p className="muted">인라인·외부 스크립트 {scripts.length}개 · 엔드포인트·시크릿 후보·위험 sink 포함</p></div>
+      </div>
+      {scripts.length === 0 ? <p className="empty-state">수집된 JavaScript 데이터가 없습니다.</p> : (
+        <div className="script-list">
+          {scripts.map((script, index) => (
+            <article className="script-card" key={`${script.sourceUrl}-${index}`}>
+              <div className="script-head">
+                <div>
+                  <span className="category-label">{script.inline ? '인라인 스크립트' : '외부 스크립트'}</span>
+                  <h4>{script.sourceUrl}</h4>
+                </div>
+                <div className="script-stats">
+                  <span>{formatBytes(script.sizeBytes)}</span>
+                  <span>엔드포인트 {script.endpoints.length}</span>
+                  <span>시크릿 후보 {script.secretCandidates.length}</span>
+                  <span>위험 sink {script.dangerousSinks?.reduce((total, sink) => total + sink.occurrences, 0) ?? 0}</span>
+                </div>
+              </div>
+              {script.contentHash && <p className="muted mono">SHA-256 {script.contentHash}</p>}
+              <details className="evidence-details">
+                <summary>스크립트 원문·분석 데이터 보기</summary>
+                {script.preview && <pre className="evidence-box">{script.preview}{script.previewTruncated ? '\n… (preview truncated)' : ''}</pre>}
+                {script.endpoints.length > 0 && (
+                  <div className="script-section">
+                    <h5>추출 엔드포인트</h5>
+                    <ul className="compact-list">{script.endpoints.slice(0, 100).map((endpoint, endpointIndex) => <li key={`${endpoint.endpoint}-${endpointIndex}`}><code>{endpoint.endpoint}</code> <span className="muted">{endpoint.kind}</span></li>)}</ul>
+                  </div>
+                )}
+                {script.secretCandidates.length > 0 && (
+                  <div className="script-section">
+                    <h5>시크릿 후보 (마스킹)</h5>
+                    <ul className="compact-list">{script.secretCandidates.map((secret, secretIndex) => <li key={`${secret.type}-${secretIndex}`}><code>{secret.redactedMatch}</code> <span className="muted">{secret.type} · entropy {secret.entropy.toFixed(2)}</span></li>)}</ul>
+                  </div>
+                )}
+                {script.dangerousSinks && script.dangerousSinks.length > 0 && (
+                  <div className="script-section">
+                    <h5>위험 sink</h5>
+                    <ul className="compact-list">{script.dangerousSinks.map((sink, sinkIndex) => <li key={`${sink.type}-${sinkIndex}`}><code>{sink.type}</code> <span className="muted">{sink.occurrences}회</span></li>)}</ul>
+                  </div>
+                )}
+              </details>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RawDataPanel({ result }: { result: ScanResult }) {
+  const pages = result.pages.filter((page) => page.bodyPreview !== undefined || page.responseHeaders !== undefined);
+  const [selectedUrl, setSelectedUrl] = useState('');
+  const page = pages.find((entry) => entry.url === selectedUrl) ?? pages[0];
+  return (
+    <div className="view-stack compact-stack">
+      <div className="toolbar">
+        <div><h3>원본 응답 데이터</h3><p className="muted">저장된 응답 헤더와 본문 미리보기 {pages.length}개</p></div>
+        <label className="content-select">페이지 선택
+          <select aria-label="원본 응답 페이지 선택" value={page?.url ?? ''} onChange={(event) => setSelectedUrl(event.currentTarget.value)}>
+            {pages.map((entry) => <option key={entry.url} value={entry.url}>{entry.url}</option>)}
+          </select>
+        </label>
+      </div>
+      {!page ? <p className="empty-state">저장된 원본 응답 데이터가 없습니다.</p> : (
+        <div className="raw-data">
+          <div className="raw-meta">
+            <span className="http-code">{page.statusCode || '—'}</span>
+            <code>{page.finalUrl}</code>
+            <span className="muted">{formatBytes(page.bodyBytes)}</span>
+            {page.bodyHash && <span className="muted mono">SHA-256 {page.bodyHash}</span>}
+          </div>
+          <h4 className="subsection-title">응답 헤더</h4>
+          {page.responseHeaders && Object.keys(page.responseHeaders).length > 0 ? (
+            <div className="table-scroll"><table><tbody>{Object.entries(page.responseHeaders).map(([name, value]) => <tr key={name}><th>{name}</th><td><code>{value}</code></td></tr>)}</tbody></table></div>
+          ) : <p className="empty-note">저장된 응답 헤더가 없습니다.</p>}
+          <h4 className="subsection-title">본문 미리보기 {page.bodyPreviewTruncated && <span className="muted">(일부)</span>}</h4>
+          <pre className="raw-body">{page.bodyPreview ?? '본문이 비어 있습니다.'}</pre>
+        </div>
+      )}
     </div>
   );
 }
@@ -151,6 +252,8 @@ export function ExplorerView({ scanId, initialDetail, initialTab = 'Pages' }: Ex
     switch (selectedTab) {
       case 'Pages': content = <PageTable result={result} />; break;
       case 'Findings': content = <FindingsPanel result={result} />; break;
+      case 'Scripts': content = <ScriptsPanel result={result} />; break;
+      case 'Raw Data': content = <RawDataPanel result={result} />; break;
       case 'Broken Links': content = <BrokenLinksPanel result={result} />; break;
       case 'Endpoints': content = <EndpointsPanel result={result} />; break;
       case 'Content': content = <ContentPanel result={result} />; break;

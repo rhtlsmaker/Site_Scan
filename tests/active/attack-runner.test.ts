@@ -42,7 +42,7 @@ describe('active reports and CLI', () => {
     expect(await readFile(artifacts.markdownPath, 'utf8')).toContain('# SiteScan active security report');
     const html = await readFile(artifacts.htmlPath, 'utf8');
     expect(html).toContain('<!doctype html>');
-    expect(html).toContain('SiteScan active security report');
+    expect(html).toContain('SiteScan 공격 스캔 리포트');
     expect(html).not.toMatch(/<script\s+src=/i);
   });
 

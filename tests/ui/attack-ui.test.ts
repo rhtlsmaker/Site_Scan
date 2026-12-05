@@ -64,7 +64,7 @@ describe('attack scan UI API', () => {
     expect(report.status).toBe(200);
     expect(report.headers.get('content-type')).toContain('text/html');
     const html = await report.text();
-    expect(html).toContain('SiteScan active security report');
+    expect(html).toContain('SiteScan 공격 스캔 리포트');
     expect(html).not.toMatch(/<script\s+src=/i);
 
     const list = await fetch(`${ui.url}/api/attacks`);

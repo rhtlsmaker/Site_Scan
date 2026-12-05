@@ -582,9 +582,9 @@ describe('grades and report renderers', () => {
     expect(markdown).toContain('### cookie');
     expect(markdown).toContain('### security-header');
     const html = renderHtmlReport(result);
-    expect(html).toContain('Security grade');
+    expect(html).toContain('보안 등급');
     expect(html).toContain('finding-category');
-    expect(html).toContain('Grade');
+    expect(html).toContain('보안 등급');
   });
 
   it('renders SARIF 2.1.0 and safe CSV findings', () => {

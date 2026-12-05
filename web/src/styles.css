@@ -232,6 +232,21 @@ td .mono { display: block; color: var(--text); font-size: 10px; }
 .finding-card p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
 .finding-card .target-link { max-width: 100%; margin-top: 8px; }
 .evidence-box { overflow: auto; max-height: 130px; margin: 10px 0 0; padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--muted); font-size: 9px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.evidence-label { display: block; margin-top: 12px; color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.script-list { display: grid; gap: 10px; }
+.script-card { padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.script-head { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; }
+.script-head h4 { margin: 5px 0 0; overflow-wrap: anywhere; font-size: 12px; }
+.script-stats { display: flex; flex-wrap: wrap; gap: 6px 12px; color: var(--muted); font-size: 10px; white-space: nowrap; }
+.script-section { margin-top: 10px; }
+.script-section h5 { margin: 0 0 5px; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
+.compact-list { margin: 0; padding-left: 18px; color: var(--muted); font-size: 10px; line-height: 1.7; overflow-wrap: anywhere; }
+.evidence-details { margin-top: 10px; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+.evidence-details summary { color: var(--muted); font-size: 10px; cursor: pointer; }
+.raw-data { display: grid; gap: 8px; }
+.raw-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow-wrap: anywhere; font-size: 10px; }
+.raw-body { max-height: 560px; overflow: auto; padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font-size: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .script-head { flex-direction: column; } }
 .subsection-title { margin: 3px 0 -6px; color: var(--text); font-size: 11px; }
 .endpoint-list { display: grid; gap: 8px; }
 .endpoint-card { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 11px; border: 1px solid var(--border-soft); border-radius: 7px; background: var(--panel-raised); }

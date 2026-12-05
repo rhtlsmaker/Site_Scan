@@ -1,6 +1,7 @@
 import type { PageRecord, ScanResult, SecurityFinding, Severity } from '../types/index.js';
 import { escapeHtml, toSafeHref } from './escape.js';
 import { gradeFindings } from './grade.js';
+import { localizeFinding, severityLabel } from './finding-i18n.js';
 
 const SEVERITY_ORDER: Severity[] = ['critical', 'high', 'medium', 'low', 'info'];
 
@@ -46,9 +47,15 @@ a { color: var(--accent); word-break: break-all; }
 .card .value { font-size: 1.35rem; font-weight: 600; }
 .grade-card .value { color: var(--accent); }
 table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
-th, td { padding: 6px 8px; border: 1px solid var(--border); text-align: left; vertical-align: top; word-break: break-word; }
-th { background: var(--surface); }
+.table-scroll { width: 100%; overflow-x: auto; }
+th, td { padding: 7px 9px; border: 1px solid var(--border); text-align: left; vertical-align: top; word-break: break-word; }
+th { background: var(--surface); white-space: nowrap; }
 tbody tr:nth-child(even) { background: var(--stripe); }
+details.raw-details { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+details.raw-details summary { cursor: pointer; font-weight: 600; }
+details.raw-details h4 { margin: 14px 0 6px; font-size: 0.9rem; }
+pre { margin: 8px 0; padding: 10px; border-radius: 7px; background: #0f172a; color: #dbeafe; font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 28rem; overflow: auto; }
+@media (max-width: 760px) { header, main { padding: 16px; } table { font-size: 0.78rem; } }
 .filters { margin: 8px 0; }
 .filters button {
   margin: 0 6px 6px 0;
@@ -129,7 +136,7 @@ function renderTable(headers: string[], rows: TableRow[]): string {
   const body = `<tbody>${rows
     .map((row) => `<tr${row.attributes ? ` ${row.attributes}` : ''}>${row.cells.map((cellHtml) => `<td>${cellHtml}</td>`).join('')}</tr>`)
     .join('')}</tbody>`;
-  return `<table>\n${head}\n${body}\n</table>`;
+  return `<div class="table-scroll"><table>\n${head}\n${body}\n</table></div>`;
 }
 
 function card(label: string, value: number): string {
@@ -165,44 +172,84 @@ export function renderHtmlReport(result: ScanResult): string {
   const securityGrade = gradeFindings(findings);
 
   const filterButtons = [
-    `<button type="button" data-filter="all" class="active">All (${escapeHtml(findings.length)})</button>`,
+    `<button type="button" data-filter="all" class="active">전체 (${escapeHtml(findings.length)})</button>`,
     ...SEVERITY_ORDER.map(
       (severity) =>
-        `<button type="button" data-filter="${escapeHtml(severity)}">${escapeHtml(severity)} (${escapeHtml(
+        `<button type="button" data-filter="${escapeHtml(severity)}">${escapeHtml(severityLabel(severity))} (${escapeHtml(
           summary.findingsBySeverity[severity],
         )})</button>`,
     ),
   ].join('\n      ');
 
-  const categoryNames = [...new Set(orderedFindings.map((finding) => finding.category))].sort();
+  const categoryNames = [...new Set(orderedFindings.map((finding) => localizeFinding(finding).category))].sort();
   const findingsGroups =
     findings.length === 0
-      ? '<p class="empty">No findings.</p>'
+      ? '<p class="empty">점검 결과가 없습니다.</p>'
       : categoryNames
           .map((category) => {
-            const categoryFindings = orderedFindings.filter((finding) => finding.category === category);
+            const categoryFindings = orderedFindings.filter((finding) => localizeFinding(finding).category === category);
             const table = renderTable(
-              ['Severity', 'Page', 'Title', 'Description', 'Evidence'],
-              categoryFindings.map((finding) => ({
-                attributes: `data-severity="${escapeHtml(finding.severity)}"`,
-                cells: [
-                  `<span class="sev-${escapeHtml(finding.severity)}">${text(finding.severity)}</span>`,
-                  link(finding.url),
-                  text(finding.title),
-                  text(finding.description),
-                  textOrDash(finding.evidence),
-                ],
-              })),
+              ['심각도', '페이지', '제목', '설명', '증거'],
+              categoryFindings.map((finding) => {
+                const localized = localizeFinding(finding);
+                return {
+                  attributes: `data-severity="${escapeHtml(finding.severity)}"`,
+                  cells: [
+                    `<span class="sev-${escapeHtml(finding.severity)}">${text(finding.severity)}</span>`,
+                    link(finding.url),
+                    text(localized.title),
+                    text(localized.description),
+                    textOrDash(finding.evidence),
+                  ],
+                };
+              }),
             );
             return `<section class="finding-category"><h3>${escapeHtml(category)} (${categoryFindings.length})</h3>${table}</section>`;
           })
           .join('\n');
 
+  const scripts = pages.flatMap((page) => page.jsResults);
+  const scriptTable =
+    scripts.length === 0
+      ? '<p class="empty">수집된 JavaScript 데이터가 없습니다.</p>'
+      : renderTable(
+          ['소스', '구분', '크기', 'SHA-256', '엔드포인트', '시크릿 후보', '위험 sink'],
+          scripts.map((script) => ({
+            cells: [
+              link(script.sourceUrl),
+              text(script.inline ? '인라인' : '외부'),
+              textOrDash(script.sizeBytes),
+              textOrDash(script.contentHash ? `${script.contentHash.slice(0, 16)}…` : undefined),
+              text(script.endpoints.length),
+              text(script.secretCandidates.length),
+              text(script.dangerousSinks?.reduce((total, sink) => total + sink.occurrences, 0) ?? 0),
+            ],
+          })),
+        );
+
+  const scriptDetails = scripts.length === 0 ? '' : scripts.map((script) => {
+    const endpoints = script.endpoints.slice(0, 50).map((endpoint) => `<li><code>${text(endpoint.endpoint)}</code> <span class="muted">${text(endpoint.kind)}</span></li>`).join('');
+    const secrets = script.secretCandidates.map((secret) => `<li><code>${text(secret.redactedMatch)}</code> <span class="muted">${text(secret.type)}</span></li>`).join('');
+    const sinks = (script.dangerousSinks ?? []).map((sink) => `<li><code>${text(sink.type)}</code> <span class="muted">${text(sink.occurrences)}회</span></li>`).join('');
+    return `<details class="raw-details"><summary>${link(script.sourceUrl)} <span class="status">${text(script.inline ? '인라인' : '외부')}</span> · ${textOrDash(script.sizeBytes)} bytes</summary><h4>스크립트 미리보기</h4><pre>${text(script.preview ?? '')}${script.previewTruncated ? '\n… (preview truncated)' : ''}</pre>${endpoints ? `<h4>엔드포인트</h4><ul>${endpoints}</ul>` : ''}${secrets ? `<h4>시크릿 후보 (마스킹)</h4><ul>${secrets}</ul>` : ''}${sinks ? `<h4>위험 sink</h4><ul>${sinks}</ul>` : ''}</details>`;
+  }).join('\n');
+
+  const rawPages = pages.filter((page) => page.bodyPreview !== undefined || page.responseHeaders !== undefined);
+  const rawResponseSections = rawPages.length === 0
+    ? '<p class="empty">저장된 원본 응답 데이터가 없습니다.</p>'
+    : rawPages.map((page) => {
+        const headers = Object.entries(page.responseHeaders ?? {});
+        const headerTable = headers.length === 0
+          ? '<p class="empty">저장된 헤더가 없습니다.</p>'
+          : renderTable(['헤더', '값'], headers.map(([name, value]) => ({ cells: [text(name), text(value)] })));
+        return `<details class="raw-details"><summary>${link(page.finalUrl || page.url)} <span class="status">${text(page.statusCode)}</span> · ${text(page.bodyBytes)} bytes${page.bodyPreviewTruncated ? ' · preview truncated' : ''}</summary><h4>응답 헤더</h4>${headerTable}<h4>본문 미리보기</h4><pre>${text(page.bodyPreview ?? '')}</pre></details>`;
+      }).join('\n');
+
   const brokenLinksTable =
     brokenLinks.length === 0
-      ? '<p class="empty">No broken links.</p>'
+      ? '<p class="empty">깨진 링크가 없습니다.</p>'
       : renderTable(
-          ['Source Page', 'Target', 'Status', 'Link Text'],
+          ['출발 페이지', '대상 URL', '상태', '링크 텍스트'],
           brokenLinks.map((broken) => ({
             cells: [link(broken.sourceUrl), link(broken.targetUrl), textOrDash(broken.statusCode), text(broken.text)],
           })),
@@ -210,14 +257,14 @@ export function renderHtmlReport(result: ScanResult): string {
 
   const endpointsTable =
     endpoints.length === 0
-      ? '<p class="empty">No JavaScript endpoints discovered.</p>'
+      ? '<p class="empty">탐지된 JavaScript 엔드포인트가 없습니다.</p>'
       : renderTable(
-          ['Endpoint', 'Kind', 'Discovered In'],
+          ['엔드포인트', '종류', '발견 위치'],
           endpoints.map((endpoint) => ({ cells: [text(endpoint.endpoint), text(endpoint.kind), link(endpoint.sourceUrl)] })),
         );
 
   const pagesTable = renderTable(
-    ['#', 'Page', 'Depth', 'Status', 'Grade', 'Title', 'Words', 'Duration (ms)', 'Links'],
+    ['#', '페이지', '깊이', '상태', '등급', '제목', '단어 수', '응답(ms)', '링크'],
     pages.map((page, index) => ({
       cells: [
         text(index + 1),
@@ -235,7 +282,7 @@ export function renderHtmlReport(result: ScanResult): string {
 
   const redirectList =
     redirected.length === 0
-      ? '<p class="empty">No redirected pages.</p>'
+      ? '<p class="empty">리다이렉트된 페이지가 없습니다.</p>'
       : `<ul>${redirected
           .map((page) => {
             const hops = page.redirectChain
@@ -246,55 +293,62 @@ export function renderHtmlReport(result: ScanResult): string {
           .join('')}</ul>`;
 
   const technologyList = technologies.length === 0 ? '-' : technologies.map((technology) => text(technology.name)).join(', ');
-  const finished = session.finishedAt === undefined ? '' : ` &middot; Finished ${text(session.finishedAt)}`;
+  const finished = session.finishedAt === undefined ? '' : ` &middot; 완료 ${text(session.finishedAt)}`;
 
   return `<!doctype html>
-<html lang="en">
+<html lang="ko">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-  <title>Site Scan Report &mdash; ${text(session.targetUrl)}</title>
+  <title>SiteScan 패시브 스캔 리포트 &mdash; ${text(session.targetUrl)}</title>
   <style>${STYLE}</style>
 </head>
 <body>
   <header>
-    <h1>Site Scan Report</h1>
-    <p class="meta">Target: ${link(session.targetUrl)}</p>
-    <p class="meta">Scan ID: ${text(session.scanId)} &middot; Status: <span class="status status-${text(
+    <h1>SiteScan 패시브 스캔 리포트</h1>
+    <p class="meta">대상: ${link(session.targetUrl)}</p>
+    <p class="meta">스캔 ID: ${text(session.scanId)} &middot; 상태: <span class="status status-${text(
       session.status,
-    )}">${text(session.status)}</span> &middot; Started ${text(session.startedAt)}${finished}</p>
-    <p class="meta">Technologies: ${technologyList}</p>
-    <p class="meta">This report is self-contained and loads no external resources.</p>
+    )}">${text(session.status)}</span> &middot; 시작 ${text(session.startedAt)}${finished}</p>
+    <p class="meta">기술 스택: ${technologyList}</p>
+    <p class="meta">이 리포트는 단일 파일이며 외부 리소스를 불러오지 않습니다.</p>
   </header>
   <main>
-    <section class="cards" aria-label="Summary">
-      ${card('Total pages', summary.totalPages)}
-      ${card('OK pages', summary.okPages)}
-      ${card('Error pages', summary.errorPages)}
-      ${card('Broken links', summary.brokenLinksCount)}
-      ${card('Findings', findings.length)}
-      ${card('JS endpoints', summary.uniqueEndpointsCount)}
-      ${gradeCard('Security grade', securityGrade)}
+    <section class="cards" aria-label="요약">
+      ${card('전체 페이지', summary.totalPages)}
+      ${card('정상 페이지', summary.okPages)}
+      ${card('오류 페이지', summary.errorPages)}
+      ${card('깨진 링크', summary.brokenLinksCount)}
+      ${card('점검 이슈', findings.length)}
+      ${card('JS 엔드포인트', summary.uniqueEndpointsCount)}
+      ${gradeCard('보안 등급', securityGrade)}
     </section>
 
-    <h2 id="findings">Findings (${text(findings.length)})</h2>
-    <div class="filters" role="group" aria-label="Filter findings by severity">
+    <h2 id="findings">보안·품질 이슈 (${text(findings.length)})</h2>
+    <div class="filters" role="group" aria-label="심각도 필터">
       ${filterButtons}
     </div>
     ${findingsGroups}
 
-    <h2 id="broken-links">Broken Links (${text(brokenLinks.length)})</h2>
+    <h2 id="scripts">JavaScript 스크립트 (${text(scripts.length)})</h2>
+    ${scriptTable}
+    ${scriptDetails}
+
+    <h2 id="issues-broken">깨진 링크 (${text(brokenLinks.length)})</h2>
     ${brokenLinksTable}
 
-    <h2 id="endpoints">JS Endpoints (${text(endpoints.length)})</h2>
+    <h2 id="endpoints">JS 엔드포인트 (${text(endpoints.length)})</h2>
     ${endpointsTable}
 
-    <h2 id="pages">Sitemap: Discovered Pages (${text(pages.length)})</h2>
+    <h2 id="pages">발견된 페이지 (${text(pages.length)})</h2>
     ${pagesTable}
 
-    <h3 id="redirects">Redirect Chains (${text(redirected.length)})</h3>
+    <h3 id="redirects">리다이렉트 체인 (${text(redirected.length)})</h3>
     ${redirectList}
+
+    <h2 id="raw">원본 응답 데이터 (${text(rawPages.length)})</h2>
+    ${rawResponseSections}
   </main>
   <script>${SCRIPT}</script>
 </body>

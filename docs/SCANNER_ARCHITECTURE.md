@@ -12,7 +12,7 @@ Pipeline:
 2. `HttpFetcher` performs ordinary page/asset GETs, manual redirect handling, per-hop SSRF/scope validation, charset decoding, and body limits.
 3. `PageAnalyzer` evaluates headers, CSP/HSTS quality, cookies, CORS, HTML security/quality, metadata, assets, and technology signatures. Each stage (headers/CORS, cookies, HTML, quality, technologies) can be disabled independently through `recon` flags.
 4. `JsAnalyzer` statically inspects inline and same-origin scripts for endpoints, redacted secret candidates, source maps, and dangerous sinks. Scripts are never executed.
-5. Results are persisted in SQLite (`site_scan` tables) and exposed through `GET /api/scans/:id` and the scan explorer.
+5. Results are persisted in SQLite (`site_scan` tables) and exposed through `GET /api/scans/:id` and the scan explorer. Each page also stores response headers (minus `Set-Cookie`), a bounded body preview, body SHA-256, and per-script size/hash/preview metadata for inspection.
 
 Finding identity is `SecurityFinding.id`, with a `category` such as `security-header`, `cookie`, `html-security`, `js-sink`, or `meta`. Severity is `critical|high|medium|low|info`. The passive scanner does not invent a vulnerability from a probe response; it reports evidence present in the fetched response.
 
