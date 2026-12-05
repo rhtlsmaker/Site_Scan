@@ -488,6 +488,13 @@ export function AttackScanView({ initialAttackId }: { initialAttackId?: string }
       )}
 
       {result && <div id="attack-results">
+        {job && (
+          <div className="download-actions" aria-label="공격 스캔 리포트 내보내기">
+            <a className="button button-secondary" href={getAttackReportDownloadUrl(job.attackId, 'json')}>JSON 파일 <span aria-hidden="true">↓</span></a>
+            <a className="button button-secondary" href={getAttackReportDownloadUrl(job.attackId, 'md')}>Markdown <span aria-hidden="true">↓</span></a>
+            <a className="button button-primary" href={getAttackReportDownloadUrl(job.attackId, 'html')}>HTML 리포트 <span aria-hidden="true">↓</span></a>
+          </div>
+        )}
         <SeveritySummary result={result} />
         <FindingList result={result} />
       </div>}
