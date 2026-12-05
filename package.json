@@ -13,6 +13,7 @@
     "build": "tsc",
     "build:web": "vite build",
     "build:all": "tsc && vite build",
+    "build:portable": "node scripts/build-portable.mjs",
     "test": "vitest run",
     "test:crawler": "vitest run tests/crawler",
     "test:analyzers": "vitest run tests/analyzers",

@@ -8,3 +8,4 @@ coverage/
 .env
 *.log
 monitors.json
+release/

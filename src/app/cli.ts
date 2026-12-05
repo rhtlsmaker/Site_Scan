@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 import { createReporter } from '../reporter/index.js';
 import { createScanStore } from '../storage/index.js';
@@ -270,7 +270,16 @@ export function createCli(runner: ScanRunner = createScanRunner()): Command {
   return program;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+function isMainEntry(): boolean {
+  if (!process.argv[1]) return false;
+  const selfPath = resolve(fileURLToPath(import.meta.url));
+  const invokedPath = resolve(process.argv[1]);
+  return process.platform === 'win32'
+    ? selfPath.toLowerCase() === invokedPath.toLowerCase()
+    : selfPath === invokedPath;
+}
+
+if (isMainEntry()) {
   createCli().parseAsync(process.argv).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`Error: ${message}`);

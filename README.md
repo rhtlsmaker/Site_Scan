@@ -61,9 +61,9 @@
    - 최초 실행 시 `node_modules` 설치(`npm install`)와 빌드(`npm run build:all`)를 **자동으로 처리**합니다.
    - 이전 구버전 `SiteScan` 로컬 서버가 실행 중이면 자동 정리 후 `http://127.0.0.1:4173`으로 최신 대시보드를 띄우고 브라우저를 엽니다.
 
-> **왜 `.exe` 대신 `SiteScan.bat` + 공식 `node.exe` 방식을 쓰나요?**  
-> 자체 빌드한 미서명 `.exe` 파일은 Windows Defender, 알약(ESTsoft), V3 같은 백신·방화벽에서 미확인 실행 파일로 오탐하거나 아웃바운드 443 포트를 차단(`EACCES`)하는 경우가 많습니다. 반면 공식 디지털 서명이 된 `node.exe`와 Windows 기본 내장 `msedge.exe`를 사용하면 **별도 백신 예외 등록이나 C++ 컴파일러 없이도 다른 PC에서 안정적으로 동작**합니다.  
-> 완전 오프라인(인터넷 없는 폐쇄망) 배포가 필요하면 공식 포터블 `node.exe` + `node_modules` + `dist/`를 함께 폴더 복사하면 그대로 실행됩니다.
+> **회사망 / 폐쇄망(무설치·무다운로드) 배포 방법 (`npm run build:portable`)**  
+> 외부 다운로드나 Node.js 설치가 불가능한 회사 PC에서는 개발 PC에서 `npm run build:portable`을 실행해 생성된 **`release/SiteScan-Portable/`** 폴더 하나만 복사해 가면 됩니다.  
+> 이 폴더에는 `node_modules` 없이 **단일 번들 JS(`app/sitescan.mjs`, ~1.5MB) + 웹 파일(`web/`) + OpenJS 공식 디지털 서명 원본 `runtime/node.exe` + `SiteScan.bat`**만 들어있어, **추가 설치·외부 다운로드·미서명 `.exe` 백신 오탐 없이** 바로 더블클릭으로 실행됩니다.
 
 > **종료 방법**: 브라우저 탭만 닫으면 백그라운드 모니터링과 DB 로그 수집이 계속 유지됩니다. 완전히 종료하려면 함께 열린 `SiteScan.bat` 콘솔 창을 닫거나 `Ctrl+C`를 누르세요.
 
