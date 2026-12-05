@@ -9,6 +9,9 @@ import type { ScanConfig } from '../types/index.js';
 import { createScanRunner } from './runner.js';
 import type { ScanOverrides, ScanRunner } from './runner.js';
 import { startUiServer } from '../ui/index.js';
+import { createAttackRunner } from './attack-runner.js';
+import type { AttackRunner } from './attack-runner.js';
+import type { ActiveIntensity } from '../active/types.js';
 
 interface BaseOptions {
   db: string;
@@ -32,6 +35,18 @@ interface CrawlOptions extends BaseOptions {
   reportDir?: string;
   formats: string;
   archiveDir?: string;
+}
+
+interface AttackOptions {
+  intensity: string;
+  maxRequests?: string;
+  rateLimit: string;
+  concurrency: string;
+  timeout: string;
+  allowPrivateHosts?: boolean;
+  destructive?: boolean;
+  reportDir: string;
+  json?: boolean;
 }
 
 interface ResumeOptions extends BaseOptions {
@@ -74,6 +89,11 @@ function integerOption(value: string, name: string, minimum = 0): number {
   return parsed;
 }
 
+function attackIntensity(value: string): ActiveIntensity {
+  if (value === 'light' || value === 'normal' || value === 'aggressive') return value;
+  throw new Error(`Invalid intensity: ${value}. Expected light, normal, or aggressive.`);
+}
+
 function crawlConfig(url: string, options: CrawlOptions): ScanConfig {
   return {
     targetUrl: url,
@@ -111,7 +131,10 @@ function printArtifacts(artifacts: { jsonPath?: string; markdownPath?: string; h
   }
 }
 
-export function createCli(runner: ScanRunner = createScanRunner()): Command {
+export function createCli(
+  runner: ScanRunner = createScanRunner(),
+  attackRunner: AttackRunner = createAttackRunner(),
+): Command {
   const program = new Command();
   program
     .name('site-scan')
@@ -144,6 +167,39 @@ export function createCli(runner: ScanRunner = createScanRunner()): Command {
       else {
         console.log(`Scan ${result.session.scanId} ${result.summary.status}: ${result.summary.totalPages} pages, ${result.findings.length} findings`);
         printArtifacts(artifacts);
+      }
+    });
+
+  program
+    .command('attack <url>')
+    .description('Run active security probes and write JSON, Markdown, and HTML reports')
+    .option('--intensity <profile>', 'Probe intensity: light, normal, or aggressive', 'normal')
+    .option('--max-requests <n>', 'Hard request budget (defaults to the intensity budget)')
+    .option('--rate-limit <ms>', 'Minimum delay between requests per host', '150')
+    .option('--concurrency <n>', 'Maximum concurrent requests', '4')
+    .option('--timeout <ms>', 'Per-request timeout', '10000')
+    .option('--allow-private-hosts', 'Allow localhost and private-network targets', false)
+    .option('--destructive', 'Enable state-changing PUT, DELETE, and PATCH probes', false)
+    .option('--report-dir <dir>', 'Report output directory', './reports')
+    .option('--json', 'Print the result as JSON')
+    .action(async (url: string, options: AttackOptions) => {
+      const { result, artifacts } = await attackRunner.runAttack({
+        targetUrl: url,
+        intensity: attackIntensity(options.intensity),
+        maxRequests: options.maxRequests === undefined ? undefined : integerOption(options.maxRequests, '--max-requests', 1),
+        rateLimitMs: integerOption(options.rateLimit, '--rate-limit'),
+        concurrency: integerOption(options.concurrency, '--concurrency', 1),
+        timeoutMs: integerOption(options.timeout, '--timeout', 1),
+        allowPrivateHosts: Boolean(options.allowPrivateHosts),
+        destructive: Boolean(options.destructive),
+        reportDir: options.reportDir,
+      });
+      if (options.json) console.log(JSON.stringify({ result, artifacts }, null, 2));
+      else {
+        console.log(`Active scan ${result.status}: ${result.findings.length} findings, ${result.requestsUsed} requests, ${result.summary.critical} critical / ${result.summary.high} high`);
+        console.log(artifacts.jsonPath);
+        console.log(artifacts.markdownPath);
+        console.log(artifacts.htmlPath);
       }
     });
 
@@ -256,6 +312,17 @@ export function createCli(runner: ScanRunner = createScanRunner()): Command {
         process.once('SIGTERM', shutdown);
       });
     });
+
+  const attackCommand = program.commands.find((command) => command.name() === 'attack');
+  if (attackCommand) {
+    const attackIndex = program.commands.indexOf(attackCommand);
+    if (attackIndex >= 0) (program.commands as Command[]).splice(attackIndex, 1);
+    const parseAsync = program.parseAsync.bind(program);
+    program.parseAsync = (...args) => {
+      if (!program.commands.includes(attackCommand)) program.addCommand(attackCommand);
+      return parseAsync(...args);
+    };
+  }
 
   const uiCommand = program.commands.find((command) => command.name() === 'ui');
   if (uiCommand) {
