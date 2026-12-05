@@ -1,55 +1,57 @@
 @echo off
-chcp 65001 >nul
 cd /d "%~dp0"
 
 where node >nul 2>&1
-if errorlevel 1 (
-  echo [오류] Node.js가 설치되어 있지 않습니다.
-  echo 공식 Node.js (v22.5 이상, 권장 v24/v26 LTS)를 설치한 뒤 다시 실행해 주세요.
-  echo 다운로드: https://nodejs.org/
-  echo 또는 PowerShell에서: winget install OpenJS.NodeJS.LTS
-  pause
-  exit /b 1
-)
+if errorlevel 1 goto :no_node
 
-node -e "const [maj,min]=process.versions.node.split('.').map(Number); if (maj < 22 || (maj === 22 && min < 5)) process.exit(1);"
-if errorlevel 1 (
-  echo [오류] Node.js 버전이 너무 낮습니다. (현재:
-  node -v
-  echo 내장 SQLite 지원을 위해 Node.js 22.5 이상을 설치해 주세요: https://nodejs.org/
-  pause
-  exit /b 1
-)
+node -e "const [a,b]=process.versions.node.split('.').map(Number); if(a<22||(a===22&&b<5)) process.exit(1);"
+if errorlevel 1 goto :old_node
 
-if not exist "node_modules" (
-  echo [1/2] 최초 실행 감지 - 패키지 설치 중 (npm install)...
-  call npm install
-  if errorlevel 1 (
-    echo [오류] npm install에 실패했습니다. 네트워크 연결을 확인해 주세요.
-    pause
-    exit /b 1
-  )
-)
+if not exist "node_modules" goto :do_install
+goto :check_build
 
-if not exist "dist\app\cli.js" (
-  echo [2/2] 최초 빌드 실행 중 (npm run build:all)...
-  call npm run build:all
-  if errorlevel 1 (
-    echo [오류] 빌드에 실패했습니다.
-    pause
-    exit /b 1
-  )
-) else if not exist "dist\web\index.html" (
-  echo [2/2] 웹 화면 빌드 실행 중 (npm run build:web)...
-  call npm run build:web
-  if errorlevel 1 (
-    echo [오류] 웹 빌드에 실패했습니다.
-    pause
-    exit /b 1
-  )
-)
+:do_install
+echo [1/2] Installing packages (npm install)...
+call npm install
+if errorlevel 1 goto :fail_install
 
-echo SiteScan Studio 실행 중...
+:check_build
+if not exist "dist\app\cli.js" goto :do_build
+if not exist "dist\web\index.html" goto :do_build
+goto :start_ui
+
+:do_build
+echo [2/2] Building SiteScan (npm run build:all)...
+call npm run build:all
+if errorlevel 1 goto :fail_build
+
+:start_ui
+echo Starting SiteScan Studio...
 powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -like '*dist*cli.js*ui*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 node dist\app\cli.js ui --open
 pause
+exit /b 0
+
+:no_node
+echo [ERROR] Node.js is not installed.
+echo Install Node.js v22.5+ from https://nodejs.org/
+echo Or run in PowerShell: winget install OpenJS.NodeJS.LTS
+pause
+exit /b 1
+
+:old_node
+echo [ERROR] Node.js v22.5 or newer is required for built-in SQLite.
+node -v
+echo Download from https://nodejs.org/
+pause
+exit /b 1
+
+:fail_install
+echo [ERROR] npm install failed. Check network access.
+pause
+exit /b 1
+
+:fail_build
+echo [ERROR] Build failed.
+pause
+exit /b 1

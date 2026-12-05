@@ -45,14 +45,13 @@ if (existsSync(join(rootDir, 'monitors.example.json'))) {
 }
 
 const portableBat = `@echo off
-chcp 65001 >nul
 cd /d "%~dp0"
-echo SiteScan Studio 포터블 실행 중...
+echo Starting SiteScan Studio Portable...
 powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"Name='node.exe'\\" | Where-Object { $_.CommandLine -like '*sitescan.mjs*ui*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 "%~dp0runtime\\node.exe" "%~dp0app\\sitescan.mjs" ui --open --static-dir "%~dp0web" --db "%~dp0site-scan.db" --monitors-file "%~dp0monitors.json"
 pause
 `;
-writeFileSync(join(outDir, 'SiteScan.bat'), portableBat.replace(/\r?\n/g, '\r\n'), 'utf8');
+writeFileSync(join(outDir, 'SiteScan.bat'), portableBat.replace(/\r?\n/g, '\r\n'), 'ascii');
 
 const portableReadme = `SiteScan Studio 포터블 패키지 (무설치 · 무다운로드)
 =====================================================
