@@ -1538,6 +1538,41 @@ export function MonitorView({ initialData, onOpenLive }: MonitorViewProps) {
     URL.revokeObjectURL(href);
   }
 
+  function stripJsonComments(input: string): string {
+    let out = '';
+    let inString = false;
+    let escaped = false;
+    for (let i = 0; i < input.length; i += 1) {
+      const ch = input[i]!;
+      const next = input[i + 1];
+      if (inString) {
+        out += ch;
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+        out += ch;
+        continue;
+      }
+      if (ch === '/' && next === '/') {
+        i += 1;
+        while (i + 1 < input.length && input[i + 1] !== '\n') i += 1;
+        continue;
+      }
+      if (ch === '/' && next === '*') {
+        i += 2;
+        while (i < input.length && !(input[i] === '*' && input[i + 1] === '/')) i += 1;
+        i += 1;
+        continue;
+      }
+      out += ch;
+    }
+    return out;
+  }
+
   async function handleImportFile(event: React.ChangeEvent<HTMLInputElement>): Promise<void> {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -1545,7 +1580,7 @@ export function MonitorView({ initialData, onOpenLive }: MonitorViewProps) {
     setBusy(true);
     setError('');
     try {
-      const parsed = JSON.parse(await file.text()) as unknown;
+      const parsed = JSON.parse(stripJsonComments(await file.text())) as unknown;
       if (!Array.isArray(parsed)) throw new Error('JSON 파일은 URL 항목 배열 형식이어야 합니다.');
       for (const item of parsed) {
         if (!item || typeof item !== 'object') continue;

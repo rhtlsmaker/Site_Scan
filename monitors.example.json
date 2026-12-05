@@ -1,16 +1,42 @@
+// ============================================================================
+// SiteScan Studio 모니터링 URL 설정 파일 (monitors.json)
+// - 이 파일을 monitors.json으로 복사해 사이트를 적어두고 SiteScan.bat을 실행하면 자동 등록됩니다.
+// - 웹 화면에서 추가/삭제/주기 변경 시에도 monitors.json에 자동 동기화됩니다.
+// - // 한 줄 주석과 /* 블록 주석 */ 을 자유롭게 사용할 수 있습니다.
+//
+// [필드 설명]
+//   name              (필수) 화면에 표시될 사이트 이름 (1~160자)
+//   url               (필수) 점검할 대상 URL (http:// 또는 https:// 포함)
+//   intervalSec       (선택, 기본 5)     응답 점검 주기(초, 1~86400)
+//   timeoutMs         (선택, 기본 5000)  응답 제한시간(ms, 100~120000)
+//   allowPrivateHosts (선택, 기본 false) 사내망/사설 IP(localhost, 192.168.x.x 등) 허용 여부
+//   expectedKeyword   (선택)             HTML 본문에 꼭 포함돼야 할 단어 (없으면 장애 판정)
+//   paused            (선택, 기본 false) true 시 등록만 하고 자동 점검 일시정지
+// ============================================================================
 [
   {
     "name": "네이버",
     "url": "https://www.naver.com/",
-    "intervalSec": 5,
+    "intervalSec": 10,
     "timeoutMs": 5000,
     "allowPrivateHosts": false
   },
   {
     "name": "Google",
     "url": "https://www.google.com/",
-    "intervalSec": 5,
+    "intervalSec": 10,
     "timeoutMs": 5000,
     "allowPrivateHosts": false
   }
+  /* 사내망(사설 IP) 및 키워드 검사 예시 (사용 시 주석 해제 후 위 항목 뒤에 쉼표 추가):
+  ,{
+    "name": "사내 포털",
+    "url": "http://192.168.0.10:8080/",
+    "intervalSec": 5,
+    "timeoutMs": 3000,
+    "allowPrivateHosts": true,
+    "expectedKeyword": "로그인",
+    "paused": false
+  }
+  */
 ]

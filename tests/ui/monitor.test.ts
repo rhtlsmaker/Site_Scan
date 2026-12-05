@@ -240,9 +240,9 @@ describe('site monitor HTTP integration', () => {
     let ui: Awaited<ReturnType<typeof startUiServer>> | undefined;
 
     try {
-      await writeFile(monitorsFilePath, JSON.stringify([
+      await writeFile(monitorsFilePath, `// 사전 등록 주석 테스트\n/* 블록 주석 */\n${JSON.stringify([
         { name: 'Pre-registered Home', url: fixture.baseUrl, intervalSec: 30, timeoutMs: 2000, allowPrivateHosts: true },
-      ], null, 2));
+      ], null, 2)}`);
 
       ui = await startUiServer({ host: '127.0.0.1', port: 0, dbPath, staticDir, monitorsFilePath });
       const firstList = await fetch(`${ui.url}/api/monitors`).then((r) => r.json());

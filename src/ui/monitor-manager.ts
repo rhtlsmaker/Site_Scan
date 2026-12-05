@@ -78,6 +78,58 @@ function injectBaseHref(html: string, baseUrl: string): string {
   return `${baseTag}${html}`;
 }
 
+const MONITORS_FILE_HEADER = `// ============================================================================
+// SiteScan Studio 모니터링 URL 설정 파일 (monitors.json)
+// - 이 파일에 사이트를 미리 적어두고 SiteScan.bat을 실행하면 자동 등록됩니다.
+// - 웹 화면에서 추가/삭제/주기 변경 시에도 이 파일에 자동 동기화됩니다.
+// - // 한 줄 주석과 /* 블록 주석 */ 을 자유롭게 사용할 수 있습니다.
+//
+// [필드 설명]
+//   name              (필수) 화면에 표시될 사이트 이름 (1~160자)
+//   url               (필수) 점검할 대상 URL (http:// 또는 https:// 포함)
+//   intervalSec       (선택, 기본 5)     응답 점검 주기(초, 1~86400)
+//   timeoutMs         (선택, 기본 5000)  응답 제한시간(ms, 100~120000)
+//   allowPrivateHosts (선택, 기본 false) 사내망/사설 IP(localhost, 192.168.x.x 등) 허용 여부
+//   expectedKeyword   (선택)             HTML 본문에 꼭 포함돼야 할 단어 (없으면 장애 판정)
+//   paused            (선택, 기본 false) true 시 등록만 하고 자동 점검 일시정지
+// ============================================================================
+`;
+
+export function stripJsonComments(input: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i]!;
+    const next = input[i + 1];
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      i += 1;
+      while (i + 1 < input.length && input[i + 1] !== '\n') i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < input.length && !(input[i] === '*' && input[i + 1] === '/')) i += 1;
+      i += 1;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
 export class SiteMonitorManager {
   private readonly store: MonitorStore;
   private readonly monitorsFilePath: string | undefined;
@@ -115,7 +167,8 @@ export class SiteMonitorManager {
   private loadPreRegisteredTargets(): void {
     if (!this.monitorsFilePath || !existsSync(this.monitorsFilePath)) return;
     try {
-      const parsed = JSON.parse(readFileSync(this.monitorsFilePath, 'utf8')) as unknown;
+      const rawText = readFileSync(this.monitorsFilePath, 'utf8');
+      const parsed = JSON.parse(stripJsonComments(rawText)) as unknown;
       if (!Array.isArray(parsed)) return;
       const existingUrls = new Set(this.store.listTargets().map((t) => t.url));
       for (const item of parsed) {
@@ -171,7 +224,7 @@ export class SiteMonitorManager {
         ...(target.expectedKeyword ? { expectedKeyword: target.expectedKeyword } : {}),
         ...(target.paused ? { paused: true } : {}),
       }));
-      writeFileSync(this.monitorsFilePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+      writeFileSync(this.monitorsFilePath, `${MONITORS_FILE_HEADER}${JSON.stringify(payload, null, 2)}\n`, 'utf8');
     } catch (error) {
       console.error(`Failed to sync monitors file ${this.monitorsFilePath}:`, error);
     }
