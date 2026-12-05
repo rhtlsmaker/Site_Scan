@@ -1,3 +1,4 @@
+import { TextDecoder } from 'node:util';
 import type {
   Fetcher,
   FetchRequest,
@@ -36,6 +37,94 @@ function isBinaryContentType(contentType: string): boolean {
   if (mime === '') return false;
   if (mime.startsWith('text/')) return false;
   return !TEXT_CONTENT_TYPES.has(mime);
+}
+
+function declaredCharset(contentType: string): string | undefined {
+  const match = /(?:^|;)\s*charset\s*=\s*(?:"([^"]+)"|'([^']+)'|([^;\s]+))/i.exec(contentType);
+  return match?.[1] ?? match?.[2] ?? match?.[3];
+}
+
+function normalizeCharset(label: string): string {
+  const normalized = label.trim().replace(/^["']|["']$/g, '').trim().toLowerCase();
+  if (normalized === 'cp949' || normalized === 'x-cp949' || normalized === 'windows-949') {
+    return 'euc-kr';
+  }
+  if (normalized === 'iso8859-1' || normalized === 'latin1' || normalized === 'latin-1') {
+    return 'windows-1252';
+  }
+  return normalized;
+}
+
+function decodeWithCharset(bytes: Uint8Array, label: string): string | undefined {
+  const charset = normalizeCharset(label);
+  if (charset === '') return undefined;
+  try {
+    return new TextDecoder(charset).decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
+function metaCharsets(bytes: Uint8Array): string[] {
+  // HTML charset declarations are ASCII-compatible and must occur near the start
+  // of the document. Inspecting raw bytes avoids corrupting the label itself.
+  const prefix = String.fromCharCode(...bytes.subarray(0, 1024));
+  const labels: string[] = [];
+  const tags = prefix.matchAll(/<meta\b[^>]*>/gi);
+  for (const tagMatch of tags) {
+    const tag = tagMatch[0] ?? '';
+    const attributes = new Map<string, string>();
+    const attributeText = tag.replace(/^<meta\b/i, '').replace(/\/?>$/, '');
+    const attributePattern =
+      /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+    let attributeMatch = attributePattern.exec(attributeText);
+    while (attributeMatch !== null) {
+      const name = (attributeMatch[1] ?? '').toLowerCase();
+      const value = attributeMatch[2] ?? attributeMatch[3] ?? attributeMatch[4] ?? '';
+      if (name !== '') attributes.set(name, value);
+      attributeMatch = attributePattern.exec(attributeText);
+    }
+
+    const directCharset = attributes.get('charset')?.trim();
+    if (directCharset) labels.push(directCharset);
+
+    const httpEquiv = attributes.get('http-equiv')?.trim().toLowerCase();
+    const content = attributes.get('content') ?? '';
+    if (httpEquiv === 'content-type') {
+      const contentCharset = declaredCharset(content);
+      if (contentCharset !== undefined) labels.push(contentCharset);
+    }
+  }
+  return labels;
+}
+
+function shouldSniffHtmlCharset(contentType: string, bytes: Uint8Array): boolean {
+  const mimeType = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (mimeType === 'text/html' || mimeType === 'application/xhtml+xml') return true;
+  if (mimeType !== '') return false;
+  const prefix = String.fromCharCode(...bytes.subarray(0, 256)).trimStart().toLowerCase();
+  return prefix.startsWith('<!doctype html') || prefix.startsWith('<html');
+}
+
+/**
+ * Decode a buffered response using its declared charset, HTML meta charset
+ * declarations, then UTF-8. Unsupported labels fall through to the next source.
+ */
+export function decodeTextBody(bytes: Uint8Array, contentType: string): string {
+  const headerCharset = declaredCharset(contentType);
+  if (headerCharset !== undefined) {
+    const decoded = decodeWithCharset(bytes, headerCharset);
+    if (decoded !== undefined) return decoded;
+  }
+
+  if (shouldSniffHtmlCharset(contentType, bytes)) {
+    for (const charset of metaCharsets(bytes)) {
+      const decoded = decodeWithCharset(bytes, charset);
+      if (decoded !== undefined) return decoded;
+    }
+  }
+
+  return new TextDecoder('utf-8').decode(bytes);
 }
 
 /**
@@ -276,7 +365,7 @@ export class HttpFetcher implements Fetcher {
     const buffers = chunks.map((chunk) => Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength));
     const merged = Buffer.concat(buffers);
     return {
-      body: merged.toString('utf8'),
+      body: decodeTextBody(merged, contentType),
       bodyBytes: merged.length,
       truncated: false,
       skippedBinary: false,

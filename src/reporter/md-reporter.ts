@@ -7,6 +7,7 @@ import type {
   Severity,
 } from '../types/index.js';
 import { escapeMarkdownText } from './escape.js';
+import { gradeFindings } from './grade.js';
 
 const SEVERITY_ORDER: Severity[] = ['critical', 'high', 'medium', 'low', 'info'];
 
@@ -66,6 +67,7 @@ export function renderMarkdownReport(result: ScanResult): string {
         ['Redirected pages', cell(summary.redirectPagesCount)],
         ['Average response time (ms)', cell(summary.avgDurationMs)],
         ['JS endpoints', cell(summary.uniqueEndpointsCount)],
+        ['Security grade', cell(gradeFindings(findings))],
         ['Technologies', cell(technologies.map((technology) => technology.name).join(', '))],
       ],
     ),
@@ -85,19 +87,23 @@ export function renderMarkdownReport(result: ScanResult): string {
   if (findings.length === 0) {
     lines.push('No findings.', '');
   } else {
-    lines.push(
-      ...table(
-        ['Severity', 'Category', 'Page', 'Title', 'Description'],
-        sortBySeverity(findings).map((finding) => [
-          cell(finding.severity),
-          cell(finding.category),
-          cell(finding.url),
-          cell(finding.title),
-          cell(finding.description),
-        ]),
-      ),
-      '',
-    );
+    const categories = [...new Set(findings.map((finding) => finding.category))].sort();
+    for (const category of categories) {
+      const categorized = findings.filter((finding) => finding.category === category);
+      lines.push(`### ${escapeMarkdownText(category)} (${categorized.length})`, '');
+      lines.push(
+        ...table(
+          ['Severity', 'Page', 'Title', 'Description'],
+          sortBySeverity(categorized).map((finding) => [
+            cell(finding.severity),
+            cell(finding.url),
+            cell(finding.title),
+            cell(finding.description),
+          ]),
+        ),
+        '',
+      );
+    }
   }
 
   lines.push(`## Broken Links (${brokenLinks.length})`, '');
@@ -134,12 +140,13 @@ export function renderMarkdownReport(result: ScanResult): string {
   lines.push(`## Sitemap: Discovered Pages (${pages.length})`, '');
   lines.push(
     ...table(
-      ['#', 'Page', 'Depth', 'Status', 'Title', 'Words', 'Duration (ms)', 'Links'],
+      ['#', 'Page', 'Depth', 'Status', 'Grade', 'Title', 'Words', 'Duration (ms)', 'Links'],
       pages.map((page, index) => [
         cell(index + 1),
         cell(page.url),
         cell(page.depth),
         cell(statusLabel(page)),
+        cell(gradeFindings(page.findings)),
         cell(page.meta?.title),
         cell(page.content?.wordCount),
         cell(page.durationMs),

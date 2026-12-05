@@ -35,10 +35,10 @@ export interface ReconConfig {
 export interface OutputConfig {
   /** Path to SQLite database file */
   dbPath: string;
-  /** Output directory for reports (JSON / Markdown / HTML) */
+  /** Output directory for reports (JSON / Markdown / HTML / SARIF / CSV) */
   reportDir?: string;
   /** Report formats to generate */
-  formats: Array<'json' | 'md' | 'html'>;
+  formats: Array<'json' | 'md' | 'html' | 'sarif' | 'csv'>;
   /** Optional directory to archive extracted Markdown page content */
   archiveDir?: string;
 }

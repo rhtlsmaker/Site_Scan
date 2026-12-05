@@ -45,7 +45,11 @@ export class ContentExtractor implements IContentExtractor {
 
     const root = this.selectRoot($);
     const text = root !== undefined ? this.renderText(root) : '';
-    const markdown = root !== undefined ? this.renderMarkdown($, root, url) : '';
+    const rawBase = $('base[href]').first().attr('href')?.trim();
+    const resolvedBase = rawBase === undefined || rawBase === '' ? undefined : resolveUrl(rawBase, url);
+    const markdownBase =
+      resolvedBase !== undefined && /^https?:\/\//i.test(resolvedBase) ? resolvedBase : url;
+    const markdown = root !== undefined ? this.renderMarkdown($, root, markdownBase) : '';
 
     const normalizedText = text.replace(/\s+/g, ' ').trim();
     const wordCount = normalizedText === '' ? 0 : normalizedText.split(' ').length;

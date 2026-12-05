@@ -5,15 +5,17 @@ import { archivePages } from './archiver.js';
 import { renderHtmlReport } from './html-reporter.js';
 import { renderJsonReport } from './json-reporter.js';
 import { renderDiffMarkdown, renderMarkdownReport } from './md-reporter.js';
+import { renderCsvFindings } from './csv-reporter.js';
+import { renderSarifReport } from './sarif-reporter.js';
 
-export type ReportFormat = 'json' | 'md' | 'html';
+export type ReportFormat = 'json' | 'md' | 'html' | 'sarif' | 'csv';
 
-export const REPORT_FORMATS: ReportFormat[] = ['json', 'md', 'html'];
+export const REPORT_FORMATS: ReportFormat[] = ['json', 'md', 'html', 'sarif', 'csv'];
 
 export const DEFAULT_REPORT_DIR = 'reports';
 
 export function isReportFormat(value: unknown): value is ReportFormat {
-  return value === 'json' || value === 'md' || value === 'html';
+  return value === 'json' || value === 'md' || value === 'html' || value === 'sarif' || value === 'csv';
 }
 
 function sanitizeFileToken(value: string): string {
@@ -46,6 +48,8 @@ export class Reporter implements IReporter {
         { format: 'json', extension: 'json', render: renderJsonReport },
         { format: 'md', extension: 'md', render: renderMarkdownReport },
         { format: 'html', extension: 'html', render: renderHtmlReport },
+        { format: 'sarif', extension: 'sarif', render: renderSarifReport },
+        { format: 'csv', extension: 'csv', render: (scan) => renderCsvFindings(scan.findings) },
       ];
       for (const writer of writers) {
         if (!formats.includes(writer.format)) {
@@ -57,8 +61,12 @@ export class Reporter implements IReporter {
           artifacts.jsonPath = filePath;
         } else if (writer.format === 'md') {
           artifacts.markdownPath = filePath;
-        } else {
+        } else if (writer.format === 'html') {
           artifacts.htmlPath = filePath;
+        } else if (writer.format === 'sarif') {
+          artifacts.sarifPath = filePath;
+        } else {
+          artifacts.csvPath = filePath;
         }
       }
     }

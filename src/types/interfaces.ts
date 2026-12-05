@@ -117,6 +117,8 @@ export interface ReportArtifacts {
   jsonPath?: string;
   markdownPath?: string;
   htmlPath?: string;
+  sarifPath?: string;
+  csvPath?: string;
   archivedFiles: string[];
 }
 
@@ -125,7 +127,7 @@ export interface IReporter {
     result: ScanResult,
     options: {
       reportDir?: string;
-      formats: Array<'json' | 'md' | 'html'>;
+      formats: Array<'json' | 'md' | 'html' | 'sarif' | 'csv'>;
       archiveDir?: string;
     },
   ): Promise<ReportArtifacts>;

@@ -16,6 +16,7 @@ import { isAllowedByRobots, parseRobotsTxt, parseSitemapXml } from './robots.js'
 import { extractPathKey, isHostAllowed, isPrivateHost, normalizeUrl } from './url-utils.js';
 
 const STANDARD_PATHS = ['/.well-known/security.txt', '/robots.txt', '/sitemap.xml'];
+const MAX_SITEMAP_FILES = 20;
 
 /**
  * BFS web crawler built on the pluggable `Fetcher` boundary.
@@ -76,6 +77,9 @@ export class CrawlerEngine implements ICrawler {
 
     const robotsDisallowed: string[] = [];
     const discoveredSitemaps: string[] = [];
+    const sitemapQueue: string[] = [];
+    const seenSitemaps = new Set<string>();
+    const seenSitemapUrls = new Set<string>();
     let disallowRules: string[] = [];
 
     let fetched = 0;
@@ -86,6 +90,15 @@ export class CrawlerEngine implements ICrawler {
     const requestHeaders: Record<string, string> = {
       'user-agent': config.userAgent,
       ...(config.headers ?? {}),
+    };
+    const fetchControlRateLimited = async (url: string): Promise<FetchResponse> => {
+      const hostname = new URL(url).hostname;
+      await limiter.acquire(hostname);
+      try {
+        return await this.fetchControl(url, config, allowedHosts, requestHeaders);
+      } finally {
+        limiter.release();
+      }
     };
 
     const admitQueryVariant = (normalizedUrl: string): boolean => {
@@ -139,6 +152,18 @@ export class CrawlerEngine implements ICrawler {
       }
     };
 
+    const addSitemap = (rawUrl: string, baseUrl: string): void => {
+      if (discoveredSitemaps.length >= MAX_SITEMAP_FILES) return;
+      const normalized = normalizeUrl(rawUrl, baseUrl);
+      if (normalized === null || seenSitemaps.has(normalized)) return;
+      const sitemapUrl = new URL(normalized);
+      if (!isHostAllowed(sitemapUrl, allowedHosts)) return;
+      if (!config.allowPrivateHosts && isPrivateHost(sitemapUrl.hostname)) return;
+      seenSitemaps.add(normalized);
+      discoveredSitemaps.push(normalized);
+      sitemapQueue.push(normalized);
+    };
+
     const snapshotCheckpoint = (): CrawlCheckpoint => {
       const pending = [...inFlight.values(), ...queue];
       const seen = new Set<string>();
@@ -186,24 +211,45 @@ export class CrawlerEngine implements ICrawler {
     // Control fetch: robots.txt (disallow rules + sitemap discovery).
     if (recon.respectRobotsTxt || recon.useSitemap) {
       const robotsUrl = new URL('/robots.txt', seed).toString();
-      const robotsRes = await this.fetchControl(robotsUrl, config, allowedHosts, requestHeaders);
+      const robotsRes = await fetchControlRateLimited(robotsUrl);
       if (!robotsRes.error && !robotsRes.errorCode && robotsRes.statusCode === 200) {
         const parsed = parseRobotsTxt(robotsRes.body, config.userAgent);
         disallowRules = parsed.disallow;
         if (recon.useSitemap) {
-          discoveredSitemaps.push(...parsed.sitemaps);
+          for (const sitemap of parsed.sitemaps) addSitemap(sitemap, robotsUrl);
         }
       }
     }
 
-    // Control fetch: sitemap.xml (discover page URLs).
-    if (recon.useSitemap && discoveredSitemaps.length > 0) {
-      const sitemapUrl = discoveredSitemaps[0];
-      if (sitemapUrl) {
-        const sitemapRes = await this.fetchControl(sitemapUrl, config, allowedHosts, requestHeaders);
-        if (!sitemapRes.error && !sitemapRes.errorCode && sitemapRes.statusCode === 200) {
-          const locs = parseSitemapXml(sitemapRes.body);
-          enqueueLinks(locs, 0, sitemapUrl);
+    // Fall back to the standard sitemap location when robots.txt has no entries.
+    if (recon.useSitemap && discoveredSitemaps.length === 0) {
+      addSitemap(new URL('/sitemap.xml', seed).toString(), seedNorm);
+    }
+
+    // Fetch multiple sitemaps and bounded sitemap-index children before starting workers.
+    if (recon.useSitemap) {
+      let sitemapUrlCount = 0;
+      while (sitemapQueue.length > 0 && discoveredSitemaps.length <= MAX_SITEMAP_FILES) {
+        const sitemapUrl = sitemapQueue.shift();
+        if (sitemapUrl === undefined) break;
+        const sitemapRes = await fetchControlRateLimited(sitemapUrl);
+        if (sitemapRes.error || sitemapRes.errorCode || sitemapRes.statusCode !== 200) continue;
+
+        const locs = parseSitemapXml(sitemapRes.body);
+        if (/<\s*sitemapindex\b/i.test(sitemapRes.body)) {
+          for (const childSitemap of locs) addSitemap(childSitemap, sitemapUrl);
+          continue;
+        }
+
+        for (const location of locs) {
+          if (sitemapUrlCount >= limits.maxPages) break;
+          const normalized = normalizeUrl(location, sitemapUrl);
+          if (normalized === null || seenSitemapUrls.has(normalized)) continue;
+          const pageUrl = new URL(normalized);
+          if (!isHostAllowed(pageUrl, allowedHosts)) continue;
+          seenSitemapUrls.add(normalized);
+          sitemapUrlCount += 1;
+          enqueueLinks([normalized], 0, sitemapUrl);
         }
       }
     }

@@ -1,6 +1,7 @@
 import type { RedirectHop } from './config.js';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
+export type SecurityGrade = 'A' | 'B' | 'C' | 'D' | 'F';
 
 export interface LinkInfo {
   sourceUrl: string;
@@ -39,6 +40,7 @@ export interface SecurityHeaderReport {
 export interface CookieIssue {
   cookieName: string;
   missingFlags: Array<'HttpOnly' | 'Secure' | 'SameSite'>;
+  qualityIssues?: string[];
   rawHeader: string;
 }
 
@@ -54,7 +56,11 @@ export interface SecurityFinding {
     | 'js-endpoint'
     | 'broken-link'
     | 'redirect'
-    | 'meta';
+    | 'meta'
+    | 'security-header-info'
+    | 'html-security'
+    | 'html-quality'
+    | 'js-sink';
   severity: Severity;
   title: string;
   description: string;
@@ -80,6 +86,12 @@ export interface JsAnalysisResult {
   sourceUrl: string;
   endpoints: JsEndpoint[];
   secretCandidates: JsSecretCandidate[];
+  dangerousSinks?: JsDangerousSink[];
+}
+
+export interface JsDangerousSink {
+  type: string;
+  occurrences: number;
 }
 
 export interface TechFingerprint {
@@ -119,6 +131,7 @@ export interface PageRecord {
   jsResults: JsAnalysisResult[];
   technologies: TechFingerprint[];
   content?: ExtractedContent;
+  securityGrade?: SecurityGrade;
 }
 
 export interface QueuedUrl {
@@ -156,6 +169,8 @@ export interface ScanSummary {
   findingsBySeverity: Record<Severity, number>;
   uniqueEndpointsCount: number;
   technologies: string[];
+  securityGrade?: SecurityGrade;
+  pageSecurityGrades?: Record<string, SecurityGrade>;
 }
 
 export interface ScanResult {

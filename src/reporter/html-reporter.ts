@@ -1,5 +1,6 @@
 import type { PageRecord, ScanResult, SecurityFinding, Severity } from '../types/index.js';
 import { escapeHtml, toSafeHref } from './escape.js';
+import { gradeFindings } from './grade.js';
 
 const SEVERITY_ORDER: Severity[] = ['critical', 'high', 'medium', 'low', 'info'];
 
@@ -43,6 +44,7 @@ a { color: var(--accent); word-break: break-all; }
 }
 .card .label { color: var(--muted); font-size: 0.8rem; }
 .card .value { font-size: 1.35rem; font-weight: 600; }
+.grade-card .value { color: var(--accent); }
 table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 th, td { padding: 6px 8px; border: 1px solid var(--border); text-align: left; vertical-align: top; word-break: break-word; }
 th { background: var(--surface); }
@@ -134,6 +136,10 @@ function card(label: string, value: number): string {
   return `<div class="card"><div class="label">${escapeHtml(label)}</div><div class="value">${escapeHtml(value)}</div></div>`;
 }
 
+function gradeCard(label: string, value: string): string {
+  return `<div class="card grade-card"><div class="label">${escapeHtml(label)}</div><div class="value">${escapeHtml(value)}</div></div>`;
+}
+
 function statusLabel(page: PageRecord): string {
   if (page.error !== undefined) {
     return page.statusCode > 0 ? `${page.statusCode} ${page.errorCode ?? 'error'}` : (page.errorCode ?? 'error');
@@ -156,6 +162,7 @@ export function renderHtmlReport(result: ScanResult): string {
   const { session, summary, pages, findings, brokenLinks, endpoints, technologies } = result;
   const orderedFindings = sortBySeverity(findings);
   const redirected = pages.filter((page) => page.redirectChain.length > 0);
+  const securityGrade = gradeFindings(findings);
 
   const filterButtons = [
     `<button type="button" data-filter="all" class="active">All (${escapeHtml(findings.length)})</button>`,
@@ -167,23 +174,29 @@ export function renderHtmlReport(result: ScanResult): string {
     ),
   ].join('\n      ');
 
-  const findingsTable =
+  const categoryNames = [...new Set(orderedFindings.map((finding) => finding.category))].sort();
+  const findingsGroups =
     findings.length === 0
       ? '<p class="empty">No findings.</p>'
-      : renderTable(
-          ['Severity', 'Category', 'Page', 'Title', 'Description', 'Evidence'],
-          orderedFindings.map((finding) => ({
-            attributes: `data-severity="${escapeHtml(finding.severity)}"`,
-            cells: [
-              `<span class="sev-${escapeHtml(finding.severity)}">${text(finding.severity)}</span>`,
-              text(finding.category),
-              link(finding.url),
-              text(finding.title),
-              text(finding.description),
-              textOrDash(finding.evidence),
-            ],
-          })),
-        );
+      : categoryNames
+          .map((category) => {
+            const categoryFindings = orderedFindings.filter((finding) => finding.category === category);
+            const table = renderTable(
+              ['Severity', 'Page', 'Title', 'Description', 'Evidence'],
+              categoryFindings.map((finding) => ({
+                attributes: `data-severity="${escapeHtml(finding.severity)}"`,
+                cells: [
+                  `<span class="sev-${escapeHtml(finding.severity)}">${text(finding.severity)}</span>`,
+                  link(finding.url),
+                  text(finding.title),
+                  text(finding.description),
+                  textOrDash(finding.evidence),
+                ],
+              })),
+            );
+            return `<section class="finding-category"><h3>${escapeHtml(category)} (${categoryFindings.length})</h3>${table}</section>`;
+          })
+          .join('\n');
 
   const brokenLinksTable =
     brokenLinks.length === 0
@@ -204,13 +217,14 @@ export function renderHtmlReport(result: ScanResult): string {
         );
 
   const pagesTable = renderTable(
-    ['#', 'Page', 'Depth', 'Status', 'Title', 'Words', 'Duration (ms)', 'Links'],
+    ['#', 'Page', 'Depth', 'Status', 'Grade', 'Title', 'Words', 'Duration (ms)', 'Links'],
     pages.map((page, index) => ({
       cells: [
         text(index + 1),
         link(page.url),
         text(page.depth),
         text(statusLabel(page)),
+        text(gradeFindings(page.findings)),
         textOrDash(page.meta?.title),
         textOrDash(page.content?.wordCount),
         text(page.durationMs),
@@ -261,13 +275,14 @@ export function renderHtmlReport(result: ScanResult): string {
       ${card('Broken links', summary.brokenLinksCount)}
       ${card('Findings', findings.length)}
       ${card('JS endpoints', summary.uniqueEndpointsCount)}
+      ${gradeCard('Security grade', securityGrade)}
     </section>
 
     <h2 id="findings">Findings (${text(findings.length)})</h2>
     <div class="filters" role="group" aria-label="Filter findings by severity">
       ${filterButtons}
     </div>
-    ${findingsTable}
+    ${findingsGroups}
 
     <h2 id="broken-links">Broken Links (${text(brokenLinks.length)})</h2>
     ${brokenLinksTable}
