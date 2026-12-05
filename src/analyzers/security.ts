@@ -67,6 +67,18 @@ function headerFinding(
 }
 
 type CspDirectives = Map<string, string[]>;
+const CSP_NONCE_OR_HASH_SOURCE =
+  /^'(?:nonce-[A-Za-z0-9+/_=-]+|sha(?:256|384|512)-[A-Za-z0-9+/_=-]+)'$/i;
+const VALID_REFERRER_POLICIES = new Set([
+  'no-referrer',
+  'no-referrer-when-downgrade',
+  'same-origin',
+  'origin',
+  'strict-origin',
+  'origin-when-cross-origin',
+  'strict-origin-when-cross-origin',
+  'unsafe-url',
+]);
 
 function parseCspPolicy(policy: string): CspDirectives {
   const directives: CspDirectives = new Map();
@@ -137,6 +149,7 @@ function checkCspQuality(url: string, csp: string, findings: SecurityFinding[]):
   for (const policy of policies) {
     for (const directive of sourceDirectives) {
       const values = policy.get(directive) ?? [];
+      const hasNonceOrHash = values.some((value) => CSP_NONCE_OR_HASH_SOURCE.test(value));
       for (const value of values) {
         const normalized = value.toLowerCase();
         if (normalized.includes('*')) riskySources.add(`${directive}:${value}`);
@@ -145,7 +158,8 @@ function checkCspQuality(url: string, csp: string, findings: SecurityFinding[]):
         }
         if (
           ['default-src', 'script-src', 'script-src-elem', 'script-src-attr', 'style-src', 'style-src-elem', 'style-src-attr'].includes(directive) &&
-          (normalized === "'unsafe-inline'" || normalized === "'unsafe-eval'")
+          (normalized === "'unsafe-inline'" || normalized === "'unsafe-eval'") &&
+          (normalized !== "'unsafe-inline'" || !hasNonceOrHash)
         ) {
           riskySources.add(`${directive}:${value}`);
         }
@@ -199,6 +213,7 @@ function checkCspQuality(url: string, csp: string, findings: SecurityFinding[]):
  */
 export function evaluateHeaders(url: string, headers: Record<string, string>): HeaderEvaluation {
   const h = lowercaseHeaders(headers);
+  const isPlainHttp = URL.canParse(url) && new URL(url).protocol === 'http:';
   const present: Record<string, string> = {};
   const missing: string[] = [];
   const findings: SecurityFinding[] = [];
@@ -210,6 +225,7 @@ export function evaluateHeaders(url: string, headers: Record<string, string>): H
       continue;
     }
     missing.push(name);
+    if (name === 'strict-transport-security' && isPlainHttp) continue;
     const severity =
       name === 'content-security-policy' || name === 'strict-transport-security' ? 'medium' : 'low';
     findings.push({
@@ -221,6 +237,20 @@ export function evaluateHeaders(url: string, headers: Record<string, string>): H
       url,
       evidence: `${name} header not present in response`,
     });
+  }
+
+  if (isPlainHttp && (h['strict-transport-security'] ?? '').trim() === '') {
+    findings.push(
+      headerFinding(
+        url,
+        'security-header-info',
+        'https-upgrade-before-hsts',
+        'info',
+        'HTTPS upgrade recommended before HSTS',
+        'Serve the site over HTTPS before evaluating HSTS; browsers ignore Strict-Transport-Security received over plain HTTP.',
+        'The response uses HTTP, where HSTS cannot be enforced',
+      ),
+    );
   }
 
   const csp = h['content-security-policy']?.trim();
@@ -341,18 +371,24 @@ export function evaluateHeaders(url: string, headers: Record<string, string>): H
     }
   }
 
-  const referrerPolicy = h['referrer-policy']?.trim().toLowerCase().split(',').map((value) => value.trim()) ?? [];
-  const weakPolicies = referrerPolicy.filter((value) => value === 'unsafe-url' || value === 'no-referrer-when-downgrade');
-  if (weakPolicies.length > 0) {
+  const referrerPolicy =
+    h['referrer-policy']?.split(',').map((value) => value.trim().toLowerCase()) ?? [];
+  const effectiveReferrerPolicy = [...referrerPolicy]
+    .reverse()
+    .find((value) => VALID_REFERRER_POLICIES.has(value));
+  if (
+    effectiveReferrerPolicy === 'unsafe-url' ||
+    effectiveReferrerPolicy === 'no-referrer-when-downgrade'
+  ) {
     findings.push(
       headerFinding(
         url,
         'security-header',
-        `referrer-policy-${[...new Set(weakPolicies)].sort().join('-')}`,
+        `referrer-policy-${effectiveReferrerPolicy}`,
         'medium',
         'Referrer-Policy may disclose full URLs',
         'Prefer strict-origin-when-cross-origin, same-origin, or no-referrer to limit referrer leakage.',
-        `Referrer-Policy: ${referrerPolicy.join(', ')}`,
+        `Referrer-Policy: ${effectiveReferrerPolicy}`,
       ),
     );
   }
@@ -368,12 +404,12 @@ export function evaluateHeaders(url: string, headers: Record<string, string>): H
         url,
         'cors',
         allowCredentials ? 'wildcard-with-credentials' : 'wildcard',
-        allowCredentials ? 'high' : 'medium',
+        'medium',
         allowCredentials
           ? 'Wildcard CORS is combined with credentials'
           : 'Wildcard CORS policy (Access-Control-Allow-Origin: *)',
         allowCredentials
-          ? 'A wildcard origin cannot safely be combined with credentialed cross-origin access; restrict origins and credentials.'
+          ? 'Access-Control-Allow-Origin: * with Access-Control-Allow-Credentials: true is an invalid credentialed CORS combination; browsers reject credentialed cross-origin reads. Use an explicit trusted origin.'
           : 'Any origin can read cross-origin responses. Restrict to trusted origins unless the API is intentionally public.',
         `Access-Control-Allow-Origin: *${allowCredentials ? '; Access-Control-Allow-Credentials: true' : ''}`,
       ),
@@ -530,8 +566,8 @@ function cookieAttributes(segments: string[]): Map<string, string | true> {
 
 /**
  * Parse Set-Cookie headers for missing flags and common quality problems.
- * Raw headers remain on CookieIssue for backwards compatibility; finding evidence
- * always masks the cookie value.
+ * CookieIssue and finding evidence both mask the cookie value while retaining
+ * the cookie attributes needed to understand each issue.
  */
 export function evaluateCookies(url: string, setCookies: string[]): CookieEvaluation {
   const issues: CookieIssue[] = [];
@@ -646,7 +682,7 @@ export function evaluateCookies(url: string, setCookies: string[]): CookieEvalua
         cookieName,
         missingFlags,
         qualityIssues,
-        rawHeader,
+        rawHeader: safeHeader,
       });
     }
     if (missingFlags.length > 0) {

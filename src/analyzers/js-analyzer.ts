@@ -42,9 +42,11 @@ const KNOWN_SECRET_PATTERNS: ReadonlyArray<{ type: string; pattern: RegExp }> = 
     type: 'slack-webhook',
     pattern: /https:\/\/hooks\.slack\.com\/services\/[A-Z0-9]{6,}\/[A-Z0-9]{6,}\/[A-Za-z0-9]{16,}/g,
   },
+  { type: 'jwt', pattern: /\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g },
   {
     type: 'discord-bot-token',
-    pattern: /\b(?:mfa\.)?[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{20,}\b/g,
+    pattern:
+      /(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27}|mfa\.[A-Za-z0-9_-]{84})(?![A-Za-z0-9_-])/g,
   },
   { type: 'google-api-key', pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g },
   { type: 'google-oauth-client-secret', pattern: /\bGOCSPX-[A-Za-z0-9_-]{20,}\b/g },
@@ -66,7 +68,6 @@ const KNOWN_SECRET_PATTERNS: ReadonlyArray<{ type: string; pattern: RegExp }> = 
   { type: 'heroku-api-token', pattern: /\bheroku_[A-Za-z0-9_-]{20,}\b/gi },
   { type: 'heroku-api-key-assignment', pattern: /\bHEROKU_API_KEY\s*[:=]\s*["'`]([A-Za-z0-9_-]{20,})["'`]/gi },
   { type: 'vault-token', pattern: /\b(?:hvs|s)\.[A-Za-z0-9_-]{24,}\b/g },
-  { type: 'jwt', pattern: /\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g },
   {
     type: 'private-key',
     pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]{1,16384}?-----END [A-Z ]*PRIVATE KEY-----/g,

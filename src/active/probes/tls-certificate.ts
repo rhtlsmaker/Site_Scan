@@ -1,6 +1,7 @@
 import { isIP } from 'node:net';
 import { checkServerIdentity, connect } from 'node:tls';
 import type { ConnectionOptions, PeerCertificate, TLSSocket } from 'node:tls';
+import { RequestBudgetExceededError } from '../http-client.js';
 import { createFinding, requestEvidence } from '../probe.js';
 import { ScopeViolationError } from '../scope.js';
 import type {
@@ -61,103 +62,104 @@ function errorText(error: unknown): string {
 }
 
 async function inspectCertificate(context: ActiveProbeContext, url: URL): Promise<TlsObservation> {
-  const scopedUrl = await context.client.scope.assertResolvable(url.toString());
-  if (context.options.signal?.aborted) throw abortError();
-  const hostname = scopedUrl.hostname.replace(/^\[|\]$/g, '');
-  const port = scopedUrl.port ? Number(scopedUrl.port) : 443;
+  return context.client.runWithBudget(url.toString(), (scopedUrl) => {
+    if (context.options.signal?.aborted) throw abortError();
+    const hostname = scopedUrl.hostname.replace(/^\[|\]$/g, '');
+    const port = scopedUrl.port ? Number(scopedUrl.port) : 443;
 
-  return new Promise<TlsObservation>((resolve, reject) => {
-    let settled = false;
-    let capturedIdentityError: Error | undefined;
-    let socket: TLSSocket;
-    const options: ConnectionOptions = {
-      host: hostname,
-      port,
-      servername: isIP(hostname) ? undefined : hostname,
-      rejectUnauthorized: false,
-      minVersion: 'TLSv1',
-      checkServerIdentity: (name, certificate) => {
-        capturedIdentityError = identityCheck(name, certificate);
-        return undefined;
-      },
-    };
+    return new Promise<TlsObservation>((resolve, reject) => {
+      let settled = false;
+      let capturedIdentityError: Error | undefined;
+      let socket: TLSSocket;
+      const options: ConnectionOptions = {
+        host: hostname,
+        port,
+        servername: isIP(hostname) ? undefined : hostname,
+        rejectUnauthorized: false,
+        minVersion: 'TLSv1',
+        checkServerIdentity: (name, certificate) => {
+          capturedIdentityError = identityCheck(name, certificate);
+          return undefined;
+        },
+      };
 
-    const cleanup = (): void => {
-      context.options.signal?.removeEventListener('abort', onAbort);
-      socket.removeListener('error', onError);
-      socket.removeListener('timeout', onTimeout);
-    };
-    const succeed = (observation: TlsObservation): void => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      socket.destroy();
-      resolve(observation);
-    };
-    const fail = (error: Error): void => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      socket.destroy();
-      reject(error);
-    };
-    const onAbort = (): void => fail(abortError());
-    const onError = (error: Error): void => {
-      if (context.options.signal?.aborted) fail(abortError());
-      else fail(error);
-    };
-    const onTimeout = (): void => {
-      const error = new Error(`TLS connection timed out after ${context.options.timeoutMs} ms.`);
-      error.name = 'TimeoutError';
-      fail(error);
-    };
+      const cleanup = (): void => {
+        context.options.signal?.removeEventListener('abort', onAbort);
+        socket.removeListener('error', onError);
+        socket.removeListener('timeout', onTimeout);
+      };
+      const succeed = (observation: TlsObservation): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        socket.destroy();
+        resolve(observation);
+      };
+      const fail = (error: Error): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        socket.destroy();
+        reject(error);
+      };
+      const onAbort = (): void => fail(abortError());
+      const onError = (error: Error): void => {
+        if (context.options.signal?.aborted) fail(abortError());
+        else fail(error);
+      };
+      const onTimeout = (): void => {
+        const error = new Error(`TLS connection timed out after ${context.options.timeoutMs} ms.`);
+        error.name = 'TimeoutError';
+        fail(error);
+      };
 
-    socket = connect(options);
-    socket.setTimeout(context.options.timeoutMs);
-    socket.once('secureConnect', () => {
-      try {
-        const certificate = socket.getPeerCertificate(true);
-        if (!certificate || !certificate.valid_from || !certificate.valid_to) {
-          fail(new Error('The TLS peer did not provide a complete certificate.'));
-          return;
+      socket = connect(options);
+      socket.setTimeout(context.options.timeoutMs);
+      socket.once('secureConnect', () => {
+        try {
+          const certificate = socket.getPeerCertificate(true);
+          if (!certificate || !certificate.valid_from || !certificate.valid_to) {
+            fail(new Error('The TLS peer did not provide a complete certificate.'));
+            return;
+          }
+          const now = Date.now();
+          const validToMs = Date.parse(certificate.valid_to);
+          const daysRemaining = Number.isNaN(validToMs) ? null : Math.floor((validToMs - now) / DAY_MS);
+          const hostnameError = capturedIdentityError ?? identityCheck(hostname, certificate);
+          const issuer = formatCertificateName(certificate.issuer);
+          const subject = formatCertificateName(certificate.subject);
+          const authorizationError = errorText(socket.authorizationError);
+          const selfSignedByName = issuer !== 'unavailable' && issuer === subject;
+          const selfSignedByValidation = /SELF_SIGNED/i.test(authorizationError);
+          const cipher = socket.getCipher();
+          succeed({
+            protocol: socket.getProtocol() ?? 'unknown',
+            cipher: cipher?.name ?? 'unknown',
+            cipherStandard: cipher?.standardName ?? 'unknown',
+            cipherVersion: cipher?.version ?? 'unknown',
+            issuer,
+            subject,
+            san: certificate.subjectaltname ?? 'none',
+            validFrom: certificate.valid_from,
+            validTo: certificate.valid_to,
+            daysRemaining,
+            expired: !Number.isNaN(validToMs) && validToMs < now,
+            expiringSoon: !Number.isNaN(validToMs) && validToMs >= now && validToMs - now < 14 * DAY_MS,
+            selfSigned: selfSignedByName || selfSignedByValidation,
+            selfSignedCertain: selfSignedByValidation,
+            hostnameMismatch: hostnameError !== undefined,
+            hostnameError: hostnameError?.message ?? '',
+            authorizationError: authorizationError || 'none',
+          });
+        } catch (error) {
+          fail(error instanceof Error ? error : new Error(String(error)));
         }
-        const now = Date.now();
-        const validToMs = Date.parse(certificate.valid_to);
-        const daysRemaining = Number.isNaN(validToMs) ? null : Math.floor((validToMs - now) / DAY_MS);
-        const hostnameError = capturedIdentityError ?? identityCheck(hostname, certificate);
-        const issuer = formatCertificateName(certificate.issuer);
-        const subject = formatCertificateName(certificate.subject);
-        const authorizationError = errorText(socket.authorizationError);
-        const selfSignedByName = issuer !== 'unavailable' && issuer === subject;
-        const selfSignedByValidation = /SELF_SIGNED/i.test(authorizationError);
-        const cipher = socket.getCipher();
-        succeed({
-          protocol: socket.getProtocol() ?? 'unknown',
-          cipher: cipher?.name ?? 'unknown',
-          cipherStandard: cipher?.standardName ?? 'unknown',
-          cipherVersion: cipher?.version ?? 'unknown',
-          issuer,
-          subject,
-          san: certificate.subjectaltname ?? 'none',
-          validFrom: certificate.valid_from,
-          validTo: certificate.valid_to,
-          daysRemaining,
-          expired: !Number.isNaN(validToMs) && validToMs < now,
-          expiringSoon: !Number.isNaN(validToMs) && validToMs >= now && validToMs - now < 14 * DAY_MS,
-          selfSigned: selfSignedByName || selfSignedByValidation,
-          selfSignedCertain: selfSignedByValidation,
-          hostnameMismatch: hostnameError !== undefined,
-          hostnameError: hostnameError?.message ?? '',
-          authorizationError: authorizationError || 'none',
-        });
-      } catch (error) {
-        fail(error instanceof Error ? error : new Error(String(error)));
-      }
+      });
+      socket.once('error', onError);
+      socket.on('timeout', onTimeout);
+      context.options.signal?.addEventListener('abort', onAbort, { once: true });
+      if (context.options.signal?.aborted) onAbort();
     });
-    socket.once('error', onError);
-    socket.on('timeout', onTimeout);
-    context.options.signal?.addEventListener('abort', onAbort, { once: true });
-    if (context.options.signal?.aborted) onAbort();
   });
 }
 
@@ -217,7 +219,8 @@ export const tlsCertificateProbe: ActiveProbe = {
       observation = await inspectCertificate(context, seed);
     } catch (error) {
       if (
-        error instanceof ScopeViolationError
+        error instanceof RequestBudgetExceededError
+        || error instanceof ScopeViolationError
         || context.options.signal?.aborted
         || (error instanceof Error && error.name === 'AbortError')
       ) {

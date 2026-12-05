@@ -3,14 +3,16 @@ import { useEffect, useState } from 'react';
 import type { ActiveJobInfo, ResumeScanRequest, ScanProgressEvent } from '../../src/types/ui.js';
 import { cancelScan, openScanEvents, resumeScan } from './api/client.js';
 import { ExplorerView } from './components/ExplorerView.js';
+import { AttackScanView } from './components/AttackScanView.js';
 import { HistoryView } from './components/HistoryView.js';
 import { LiveWallboardView, MonitorView } from './components/MonitorView.js';
 import { NewScanView } from './components/NewScanView.js';
 
-type MainView = 'New Scan' | 'History' | 'Explorer' | 'Monitor' | 'Live';
+type MainView = 'New Scan' | 'Attack Scan' | 'History' | 'Explorer' | 'Monitor' | 'Live';
 
 const viewLabels: Record<MainView, string> = {
   'New Scan': '새 스캔',
+  'Attack Scan': '공격 스캔',
   History: '스캔 기록',
   Explorer: '분석 탐색기',
   Monitor: 'URL 모니터링',
@@ -25,6 +27,8 @@ function readInitialRoute(): { view: MainView; targetId: string; standalone: boo
   const standalone = params.get('standalone') === '1';
   if (rawView === 'live') return { view: 'Live', targetId, standalone };
   if (rawView === 'monitor') return { view: 'Monitor', targetId, standalone: false };
+  if (rawView === 'attack') return { view: 'Attack Scan', targetId: params.get('attack') ?? targetId, standalone: false };
+  if (rawView === 'history') return { view: 'History', targetId: '', standalone: false };
   return { view: 'New Scan', targetId: '', standalone: false };
 }
 
@@ -33,6 +37,7 @@ export function App() {
   const [view, setView] = useState<MainView>(initialRoute.view);
   const [standaloneLive] = useState(initialRoute.standalone);
   const [liveTargetId, setLiveTargetId] = useState(initialRoute.targetId);
+  const [attackTargetId, setAttackTargetId] = useState(initialRoute.view === 'Attack Scan' ? initialRoute.targetId : '');
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [activeJob, setActiveJob] = useState<ActiveJobInfo | null>(null);
   const [events, setEvents] = useState<ScanProgressEvent[]>([]);
@@ -103,6 +108,11 @@ export function App() {
     setView('Explorer');
   }
 
+  function handleOpenAttack(attackId: string) {
+    setAttackTargetId(attackId);
+    setView('Attack Scan');
+  }
+
   if (standaloneLive && view === 'Live') {
     return (
       <div className="wt-standalone-shell">
@@ -121,6 +131,7 @@ export function App() {
         <div className="workspace-label">메뉴</div>
         <nav className="main-nav" aria-label="주 메뉴">
           <button type="button" className={`nav-item ${view === 'New Scan' ? 'nav-active' : ''}`} onClick={() => setView('New Scan')}><span className="nav-icon">⌕</span><span>새 스캔</span><span className="nav-arrow">›</span></button>
+          <button type="button" className={`nav-item ${view === 'Attack Scan' ? 'nav-active' : ''}`} onClick={() => setView('Attack Scan')}><span className="nav-icon">⚔</span><span>공격 스캔</span></button>
           <button type="button" className={`nav-item ${view === 'History' ? 'nav-active' : ''}`} onClick={() => setView('History')}><span className="nav-icon">◷</span><span>스캔 기록</span></button>
           <button type="button" className={`nav-item ${view === 'Explorer' ? 'nav-active' : ''}`} onClick={() => setView('Explorer')}><span className="nav-icon">▦</span><span>분석 탐색기</span></button>
           <button type="button" className={`nav-item ${view === 'Monitor' ? 'nav-active' : ''}`} onClick={() => setView('Monitor')}><span className="nav-icon">◉</span><span>URL 모니터링</span></button>
@@ -144,7 +155,8 @@ export function App() {
         </header>
         <div className="content-area">
           {view === 'New Scan' && <NewScanView activeJob={activeJob} events={events} eventError={streamError} onStarted={handleStarted} onStop={handleStop} onOpenExplorer={handleExplore} />}
-          {view === 'History' && <HistoryView refreshToken={historyVersion} onResume={handleResume} onExplore={handleExplore} />}
+          {view === 'Attack Scan' && <AttackScanView key={attackTargetId || 'attack'} initialAttackId={attackTargetId || undefined} />}
+          {view === 'History' && <HistoryView refreshToken={historyVersion} onResume={handleResume} onExplore={handleExplore} onOpenAttack={handleOpenAttack} />}
           {view === 'Explorer' && <ExplorerView key={selectedScanId ?? 'no-scan'} scanId={selectedScanId} />}
           {view === 'Monitor' && (
             <MonitorView

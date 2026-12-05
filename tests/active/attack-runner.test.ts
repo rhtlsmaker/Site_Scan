@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { runActiveScan } from '../../src/active/engine.js';
 import type { ActiveScanResult } from '../../src/active/types.js';
-import { runAttack } from '../../src/app/attack-runner.js';
+import { renderActiveHtml, runAttack } from '../../src/app/attack-runner.js';
 import { createCli } from '../../src/app/cli.js';
 import { startActiveFixture } from '../fixtures/active-server.js';
 import type { ActiveFixtureHandle } from '../fixtures/active-server.js';
@@ -44,6 +44,39 @@ describe('active reports and CLI', () => {
     expect(html).toContain('<!doctype html>');
     expect(html).toContain('SiteScan active security report');
     expect(html).not.toMatch(/<script\s+src=/i);
+  });
+
+  it('escapes finding fields when rendering standalone HTML', () => {
+    const payload = '<img src=x onerror=alert(1)>';
+    const result: ActiveScanResult = {
+      targetUrl: 'https://example.invalid/',
+      intensity: 'light',
+      startedAt: '2026-01-01T00:00:00.000Z',
+      completedAt: '2026-01-01T00:00:01.000Z',
+      status: 'completed',
+      budgetExhausted: false,
+      requestsUsed: 1,
+      errors: [{ probe: payload, message: payload }],
+      summary: { total: 1, critical: 0, high: 1, medium: 0, low: 0, info: 0, requestsUsed: 1, durationMs: 1000 },
+      findings: [{
+        id: 'act_test',
+        probe: 'reflected-xss',
+        severity: 'high',
+        confidence: 'high',
+        title: payload,
+        description: payload,
+        url: 'https://example.invalid/?q=1',
+        method: 'GET',
+        requestEvidence: payload,
+        responseEvidence: payload,
+        remediation: payload,
+        cwe: payload,
+        owasp: payload,
+      }],
+    };
+    const html = renderActiveHtml(result);
+    expect(html).not.toContain(payload);
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
   });
 
   it('parses attack options without changing existing command behavior', async () => {

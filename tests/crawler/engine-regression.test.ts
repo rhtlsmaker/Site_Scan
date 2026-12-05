@@ -140,4 +140,85 @@ describe('CrawlerEngine worker and checkpoint regressions', () => {
     expect(result.remainingQueue).toEqual([]);
     expect(maxActive).toBe(3);
   });
+
+  it('passes the crawl AbortSignal to robots and sitemap control fetches', async () => {
+    const controller = new AbortController();
+    const requests: Array<{ pathname: string; signal?: AbortSignal }> = [];
+    const fetcher: Fetcher = {
+      name: 'control-signal-test',
+      fetch: async (request) => {
+        const pathname = new URL(request.url).pathname;
+        requests.push({ pathname, signal: request.signal });
+        if (pathname === '/robots.txt') {
+          return response(request.url, 'Sitemap: http://example.com/index.xml');
+        }
+        if (pathname === '/index.xml') {
+          return response(request.url, '<urlset></urlset>');
+        }
+        return response(request.url, '');
+      },
+    };
+    const scanConfig = config();
+    scanConfig.recon = {
+      ...scanConfig.recon,
+      respectRobotsTxt: true,
+      useSitemap: true,
+      probeStandardPaths: false,
+    };
+
+    await createCrawler(fetcher).crawl(
+      scanConfig,
+      { onResponse: async () => [] },
+      undefined,
+      controller.signal,
+    );
+
+    expect(requests.filter(({ pathname }) => pathname === '/robots.txt' || pathname === '/index.xml')).toEqual([
+      { pathname: '/robots.txt', signal: controller.signal },
+      { pathname: '/index.xml', signal: controller.signal },
+    ]);
+  });
+
+  it('does not start another serial sitemap request after the crawl is aborted', async () => {
+    const controller = new AbortController();
+    const calls: string[] = [];
+    const fetcher: Fetcher = {
+      name: 'sitemap-abort-test',
+      fetch: async (request) => {
+        const pathname = new URL(request.url).pathname;
+        calls.push(pathname);
+        if (pathname === '/robots.txt') {
+          return response(
+            request.url,
+            [
+              'Sitemap: http://example.com/first.xml',
+              'Sitemap: http://example.com/second.xml',
+            ].join('\n'),
+          );
+        }
+        if (pathname === '/first.xml') {
+          controller.abort();
+          return response(request.url, '<urlset></urlset>');
+        }
+        return response(request.url, '');
+      },
+    };
+    const scanConfig = config();
+    scanConfig.recon = {
+      ...scanConfig.recon,
+      respectRobotsTxt: true,
+      useSitemap: true,
+      probeStandardPaths: false,
+    };
+
+    const result = await createCrawler(fetcher).crawl(
+      scanConfig,
+      { onResponse: async () => [] },
+      undefined,
+      controller.signal,
+    );
+
+    expect(calls).toEqual(['/robots.txt', '/first.xml']);
+    expect(result.aborted).toBe(true);
+  });
 });

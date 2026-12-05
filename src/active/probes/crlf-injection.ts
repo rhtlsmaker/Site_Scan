@@ -22,6 +22,7 @@ function injectedHeader(response: ActiveResponse): InjectedHeader | null {
 }
 
 function crlfFinding(
+  targetUrl: string,
   requestUrl: string,
   parameter: string,
   technique: string,
@@ -35,7 +36,7 @@ function crlfFinding(
     confidence: 'high',
     title: `CRLF response-header injection in parameter "${parameter}"`,
     description: `The ${parameter} parameter accepted an encoded carriage-return/line-feed sequence that created a new X-SSX response header containing the unique marker ${marker}. Response splitting can enable arbitrary response headers, cache poisoning, and browser-side content injection.`,
-    url: requestUrl,
+    url: targetUrl,
     method: 'GET',
     requestEvidence: requestEvidence('GET', requestUrl, `parameter=${parameter} technique=${technique} injected_header=X-SSX marker=${marker}`),
     responseEvidence: responseEvidence(response, `injected_header=${injected.name}: ${injected.value}`),
@@ -79,6 +80,7 @@ export const crlfInjectionProbe: ActiveProbe = {
         const injected = injectedHeader(response);
         if (!injected) continue;
         findings.push(crlfFinding(
+          target.url,
           requestUrl,
           target.parameter,
           payload.technique,

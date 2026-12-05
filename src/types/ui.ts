@@ -1,4 +1,5 @@
 import type { CrawlLimits, ReconConfig, ScanResult, ScanSession, ScanStatus } from './index.js';
+import type { ActiveIntensity, ActiveScanResult } from '../active/types.js';
 
 export interface StartScanRequest {
   targetUrl: string;
@@ -49,6 +50,56 @@ export interface ScanListResponse {
 export interface ScanDetailResponse {
   result: ScanResult;
   active: boolean;
+}
+
+export interface AttackStartRequest {
+  targetUrl: string;
+  allowedHosts?: string[];
+  allowPrivateHosts?: boolean;
+  intensity?: ActiveIntensity;
+  maxRequests?: number;
+  rateLimitMs?: number;
+  concurrency?: number;
+  timeoutMs?: number;
+  destructive?: boolean;
+}
+
+export type AttackJobStatus = 'running' | 'completed' | 'failed' | 'cancelled';
+
+export interface AttackJobInfo {
+  attackId: string;
+  status: AttackJobStatus;
+  targetUrl: string;
+  intensity: ActiveIntensity;
+  startedAt: string;
+  finishedAt?: string;
+  requestsUsed: number;
+  maxRequests: number;
+  findingsCount: number;
+  active: boolean;
+  error?: string;
+}
+
+export interface AttackProgressEvent {
+  type: 'started' | 'progress' | 'completed' | 'failed' | 'cancelled';
+  attackId: string;
+  timestamp: string;
+  phase?: 'discovery' | 'probing' | 'complete';
+  currentProbe?: string;
+  requestsUsed: number;
+  findingsCount: number;
+  maxRequests?: number;
+  message?: string;
+}
+
+export interface AttackDetailResponse {
+  job: AttackJobInfo;
+  result?: ActiveScanResult;
+  error?: string;
+}
+
+export interface AttackListResponse {
+  attacks: AttackJobInfo[];
 }
 
 export interface ApiErrorResponse {

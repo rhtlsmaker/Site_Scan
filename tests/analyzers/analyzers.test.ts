@@ -226,7 +226,8 @@ describe('PageAnalyzer — passive security recon (AC-04)', () => {
   const analyzer = createPageAnalyzer();
 
   it('reports all six missing security headers with correct severities', () => {
-    const out = analyzer.analyze(makeInput({ headers: {} }));
+    const httpsUrl = 'https://example.test/page';
+    const out = analyzer.analyze(makeInput({ url: httpsUrl, finalUrl: httpsUrl, headers: {} }));
     expect(out.securityHeaders.missing.sort()).toEqual([
       'content-security-policy',
       'permissions-policy',
@@ -309,7 +310,7 @@ describe('PageAnalyzer — passive security recon (AC-04)', () => {
     const issue = out.cookieIssues[0];
     expect(issue?.cookieName).toBe('session_id');
     expect(issue?.missingFlags).toEqual(['HttpOnly', 'Secure', 'SameSite']);
-    expect(issue?.rawHeader).toBe('session_id=abc12345; Path=/');
+    expect(issue?.rawHeader).toBe('session_id=***; Path=/');
     const cookieFindings = out.findings.filter((f) => f.category === 'cookie');
     expect(cookieFindings).toHaveLength(1);
     expect(cookieFindings[0]?.title).toContain('session_id');

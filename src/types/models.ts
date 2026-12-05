@@ -41,6 +41,7 @@ export interface CookieIssue {
   cookieName: string;
   missingFlags: Array<'HttpOnly' | 'Secure' | 'SameSite'>;
   qualityIssues?: string[];
+  /** Cookie value masked as name=***; attributes preserved for diagnostics. */
   rawHeader: string;
 }
 

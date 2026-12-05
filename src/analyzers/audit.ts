@@ -24,9 +24,9 @@ import { createFindingId, isInternalHost, lowercaseHeaders, resolveUrl } from '.
  * DOM extraction but still receive header/cookie/tech evaluation.
  */
 export function isHtmlContent(contentType: string, body: string): boolean {
-  const ct = contentType.toLowerCase();
-  if (ct.includes('text/html') || ct.includes('application/xhtml+xml')) return true;
-  if (ct !== '') return false;
+  const essence = contentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  if (essence === 'text/html' || essence === 'application/xhtml+xml') return true;
+  if (essence !== '') return false;
   // Unknown/empty content type: sniff only an explicit HTML doctype/root prefix.
   const head = body.trimStart().slice(0, 200).toLowerCase();
   return head.startsWith('<!doctype html') || head.startsWith('<html');
@@ -82,8 +82,8 @@ export function getDocumentBaseUrl($: CheerioAPI, finalUrl: string): string {
 
 /**
  * Extract <a href> links resolved to absolute URLs against finalUrl.
- * Filters mailto:/javascript:/tel:/data: and fragment-only hrefs; marks
- * isInternal from allowedHosts (or the page's own host).
+ * Filters mailto:/javascript:/tel:/data: and same-document fragment-only hrefs;
+ * marks isInternal from allowedHosts (or the page's own host).
  */
 export function extractLinks(
   $: CheerioAPI,
@@ -98,7 +98,6 @@ export function extractLinks(
     const node = $(el);
     const rawHref = node.attr('href')?.trim();
     if (rawHref === undefined || rawHref === '') return;
-    if (rawHref.startsWith('#')) return;
     const lower = rawHref.toLowerCase();
     if (
       lower.startsWith('mailto:') ||
@@ -110,6 +109,7 @@ export function extractLinks(
     }
     const targetUrl = resolveUrl(rawHref, resolutionBaseUrl);
     if (targetUrl === undefined) return; // malformed href — skipped as invalid input
+    if (rawHref.startsWith('#') && withoutFragment(targetUrl) === withoutFragment(finalUrl)) return;
 
     const text = node.text().replace(/\s+/g, ' ').trim();
     const key = `${targetUrl}|${text}`;
@@ -200,8 +200,11 @@ export function buildQualityFindings(
 
   if (input.redirectChain.length > 0) {
     const chain = [
-      ...input.redirectChain.map((hop) => `${hop.url} [${hop.statusCode}]`),
-      input.finalUrl,
+      ...input.redirectChain.map((hop) => {
+        const location = resolveUrl(hop.location, hop.url) ?? hop.location;
+        return `${safeUrlEvidence(hop.url)} [${hop.statusCode}] -> ${safeUrlEvidence(location)}`;
+      }),
+      safeUrlEvidence(input.finalUrl),
     ].join(' -> ');
     findings.push({
       id: createFindingId('redirect', url, chain),
@@ -245,6 +248,132 @@ export function buildQualityFindings(
 
 type HtmlFindingCategory = 'html-security' | 'html-quality';
 
+const EVENT_HANDLER_ATTRIBUTES = new Set([
+  'onabort',
+  'onafterprint',
+  'onanimationcancel',
+  'onanimationend',
+  'onanimationiteration',
+  'onanimationstart',
+  'onauxclick',
+  'onbeforeinput',
+  'onbeforematch',
+  'onbeforeprint',
+  'onbeforetoggle',
+  'onbeforeunload',
+  'onbeforexrselect',
+  'onblur',
+  'oncancel',
+  'oncanplay',
+  'oncanplaythrough',
+  'onchange',
+  'onclick',
+  'onclose',
+  'oncompositionend',
+  'oncompositionstart',
+  'oncompositionupdate',
+  'oncontentvisibilityautostatechange',
+  'oncontextlost',
+  'oncontextmenu',
+  'oncontextrestored',
+  'oncopy',
+  'oncuechange',
+  'oncut',
+  'ondblclick',
+  'ondrag',
+  'ondragend',
+  'ondragenter',
+  'ondragleave',
+  'ondragover',
+  'ondragstart',
+  'ondrop',
+  'ondurationchange',
+  'onemptied',
+  'onended',
+  'onerror',
+  'onfocus',
+  'onformdata',
+  'onfullscreenchange',
+  'onfullscreenerror',
+  'ongotpointercapture',
+  'onhashchange',
+  'oninput',
+  'oninvalid',
+  'onkeydown',
+  'onkeypress',
+  'onkeyup',
+  'onlanguagechange',
+  'onload',
+  'onloadeddata',
+  'onloadedmetadata',
+  'onloadstart',
+  'onlostpointercapture',
+  'onmessage',
+  'onmessageerror',
+  'onmousedown',
+  'onmouseenter',
+  'onmouseleave',
+  'onmousemove',
+  'onmouseout',
+  'onmouseover',
+  'onmouseup',
+  'onmousewheel',
+  'onoffline',
+  'ononline',
+  'onpagehide',
+  'onpageshow',
+  'onpaste',
+  'onpause',
+  'onplay',
+  'onplaying',
+  'onpointercancel',
+  'onpointerdown',
+  'onpointerenter',
+  'onpointerleave',
+  'onpointermove',
+  'onpointerout',
+  'onpointerover',
+  'onpointerrawupdate',
+  'onpointerup',
+  'onpopstate',
+  'onprogress',
+  'onratechange',
+  'onrejectionhandled',
+  'onreset',
+  'onresize',
+  'onscroll',
+  'onscrollend',
+  'onsecuritypolicyviolation',
+  'onseeked',
+  'onseeking',
+  'onselect',
+  'onselectionchange',
+  'onselectstart',
+  'onstalled',
+  'onstorage',
+  'onsubmit',
+  'onsuspend',
+  'ontimeupdate',
+  'ontoggle',
+  'ontouchcancel',
+  'ontouchend',
+  'ontouchmove',
+  'ontouchstart',
+  'ontransitioncancel',
+  'ontransitionend',
+  'ontransitionrun',
+  'ontransitionstart',
+  'onunhandledrejection',
+  'onunload',
+  'onvolumechange',
+  'onwaiting',
+  'onwebkitanimationend',
+  'onwebkitanimationiteration',
+  'onwebkitanimationstart',
+  'onwebkittransitionend',
+  'onwheel',
+]);
+
 function addHtmlFinding(
   findings: SecurityFinding[],
   url: string,
@@ -273,13 +402,37 @@ function safeUrlEvidence(rawUrl: string): string {
     url.password = '';
     url.hash = '';
     for (const name of [...url.searchParams.keys()]) {
-      if (/(?:token|key|secret|auth|password|signature|credential)/i.test(name)) {
+      if (/(?:token|key|secret|auth|password|signature|credential|session|jwt|bearer|code)/i.test(name)) {
         url.searchParams.set(name, '***');
       }
     }
     return url.href;
   } catch {
-    return rawUrl.replace(/([?&][^=&#]*(?:token|key|secret|auth|password|signature)[^=&#]*=)[^&#\s]*/gi, '$1***');
+    return rawUrl.replace(
+      /([?&][^=&#]*(?:token|key|secret|auth|password|signature|credential|session|jwt|bearer|code)[^=&#]*=)[^&#\s]*/gi,
+      '$1***',
+    );
+  }
+}
+
+function safeMetaRefreshEvidence(content: string, baseUrl: string): string {
+  const match = /url\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;]*))/i.exec(content);
+  if (match === null) return safeUrlEvidence(content);
+
+  const rawTarget = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+  const target = resolveUrl(rawTarget, baseUrl) ?? rawTarget;
+  const safeTarget = safeUrlEvidence(target);
+  const start = match.index ?? 0;
+  return `${content.slice(0, start)}url=${safeTarget}`;
+}
+
+function withoutFragment(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl);
+    url.hash = '';
+    return url.href;
+  } catch {
+    return rawUrl;
   }
 }
 
@@ -393,7 +546,7 @@ function buildHtmlAuditFindings(
         return (fieldAutocomplete ?? formAutocomplete).trim().toLowerCase();
       })
       .get()
-      .some((value) => value !== 'off' && value !== 'new-password');
+      .some((value) => !['off', 'new-password', 'current-password'].includes(value));
     if (invalidAutocomplete) {
       addHtmlFinding(
         findings,
@@ -495,15 +648,16 @@ function buildHtmlAuditFindings(
     const node = $(element);
     if ((node.attr('http-equiv') ?? '').trim().toLowerCase() !== 'refresh') return;
     const content = node.attr('content')?.trim() ?? '';
+    const safeContent = safeMetaRefreshEvidence(content, documentBaseUrl).slice(0, 160);
     addHtmlFinding(
       findings,
       url,
       'html-security',
-      `meta-refresh|${content.toLowerCase()}`,
+      `meta-refresh|${safeContent.toLowerCase()}`,
       'medium',
       'Meta refresh can redirect visitors',
       'Use an HTTP redirect or a user-controlled link instead of an automatic meta refresh.',
-      content === '' ? 'http-equiv="refresh" is present' : `refresh content: ${content.slice(0, 160)}`,
+      content === '' ? 'http-equiv="refresh" is present' : `refresh content: ${safeContent}`,
     );
   });
 
@@ -511,8 +665,9 @@ function buildHtmlAuditFindings(
   $('*').each((_, node) => {
     if (!isDomElement(node)) return;
     for (const attribute of Object.keys(node.attribs)) {
-      if (attribute.toLowerCase().startsWith('on') && attribute.length > 2) {
-        eventAttributes.add(attribute.toLowerCase());
+      const normalized = attribute.toLowerCase();
+      if (EVENT_HANDLER_ATTRIBUTES.has(normalized)) {
+        eventAttributes.add(normalized);
       }
     }
   });

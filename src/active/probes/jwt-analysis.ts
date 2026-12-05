@@ -147,10 +147,13 @@ function algorithm(header: JsonObject): string {
 
 function publicKeyMaterialInText(text: string): PublicKeyMaterial['kind'] | null {
   if (/-----BEGIN (?:RSA |EC )?(?:PUBLIC KEY|CERTIFICATE)-----/.test(text)) return 'PEM public key';
-  const hasKeyType = /"kty"\s*:\s*"(?:RSA|EC|OKP)"/i.test(text);
-  const hasPublicParameters = /"(?:n|x)"\s*:\s*"[A-Za-z0-9_-]+"/i.test(text)
-    && /"(?:e|y)"\s*:\s*"[A-Za-z0-9_-]+"/i.test(text);
-  if (hasKeyType && hasPublicParameters) return 'JSON Web Key';
+  for (const match of text.matchAll(/\{[^{}]{1,4096}\}/g)) {
+    const objectText = match[0];
+    const hasKeyType = /"kty"\s*:\s*"(?:RSA|EC|OKP)"/i.test(objectText);
+    const hasPublicParameters = /"(?:n|x)"\s*:\s*"[A-Za-z0-9_-]+"/i.test(objectText)
+      && /"(?:e|y)"\s*:\s*"[A-Za-z0-9_-]+"/i.test(objectText);
+    if (hasKeyType && hasPublicParameters) return 'JSON Web Key';
+  }
   return null;
 }
 

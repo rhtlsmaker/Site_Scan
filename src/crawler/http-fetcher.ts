@@ -36,6 +36,7 @@ function isBinaryContentType(contentType: string): boolean {
   const mime = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
   if (mime === '') return false;
   if (mime.startsWith('text/')) return false;
+  if (mime.endsWith('+json') || mime.endsWith('+xml')) return false;
   return !TEXT_CONTENT_TYPES.has(mime);
 }
 
@@ -106,11 +107,30 @@ function shouldSniffHtmlCharset(contentType: string, bytes: Uint8Array): boolean
   return prefix.startsWith('<!doctype html') || prefix.startsWith('<html');
 }
 
+function sniffBomCharset(bytes: Uint8Array): { charset: string; byteLength: number } | undefined {
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return { charset: 'utf-8', byteLength: 3 };
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return { charset: 'utf-16le', byteLength: 2 };
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return { charset: 'utf-16be', byteLength: 2 };
+  }
+  return undefined;
+}
+
 /**
- * Decode a buffered response using its declared charset, HTML meta charset
+ * Decode a buffered response using a BOM, declared charset, HTML meta charset
  * declarations, then UTF-8. Unsupported labels fall through to the next source.
  */
 export function decodeTextBody(bytes: Uint8Array, contentType: string): string {
+  const bom = sniffBomCharset(bytes);
+  if (bom !== undefined) {
+    const body = bytes.subarray(bom.byteLength);
+    return decodeWithCharset(body, bom.charset) ?? new TextDecoder().decode(body);
+  }
+
   const headerCharset = declaredCharset(contentType);
   if (headerCharset !== undefined) {
     const decoded = decodeWithCharset(bytes, headerCharset);
@@ -270,7 +290,7 @@ export class HttpFetcher implements Fetcher {
           continue;
         }
 
-        const bodyResult = await this.readBody(response, request);
+        const bodyResult = await this.readBody(response, request, controller.signal, () => timedOut);
         return build({
           finalUrl: hop.toString(),
           statusCode,
@@ -315,6 +335,8 @@ export class HttpFetcher implements Fetcher {
   private async readBody(
     response: Awaited<ReturnType<typeof fetch>>,
     request: FetchRequest,
+    signal: AbortSignal,
+    isTimedOut: () => boolean,
   ): Promise<BodyReadResult> {
     const contentType = response.headers.get('content-type') ?? '';
 
@@ -352,13 +374,21 @@ export class HttpFetcher implements Fetcher {
       }
     } catch (err) {
       await reader.cancel().catch(() => undefined);
+      const timedOut = isTimedOut();
+      const aborted = signal.aborted || request.signal?.aborted === true;
       return {
         body: '',
         bodyBytes: totalBytes,
         truncated: false,
         skippedBinary: false,
-        error: err instanceof Error ? err.message : String(err),
-        errorCode: 'NETWORK_ERROR',
+        error: timedOut
+          ? `Request timed out after ${request.timeoutMs}ms`
+          : aborted
+            ? 'Request aborted'
+            : err instanceof Error
+              ? err.message
+              : String(err),
+        errorCode: timedOut ? 'TIMEOUT' : aborted ? 'ABORTED' : 'NETWORK_ERROR',
       };
     }
 

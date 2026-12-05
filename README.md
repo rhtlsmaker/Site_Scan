@@ -4,6 +4,8 @@
 모든 스캔 데이터, 누적 점검 로그, 실제 화면 스크린샷은 외부 서버 전송 없이 이 PC의 **SQLite DB(`site-scan.db`)**에만 저장됩니다.
 
 > 자세한 사용 방법과 화면별 안내는 [사용자 가이드 (docs/GUIDE.md)](./docs/GUIDE.md)를 참고하세요.
+>
+> 두 스캐너의 구조·분류·결과 표시 방식은 [스캐너 아키텍처 (docs/SCANNER_ARCHITECTURE.md)](./docs/SCANNER_ARCHITECTURE.md)에 정리되어 있습니다.
 
 ---
 
@@ -34,18 +36,35 @@
   - 등록된 사이트를 `3초 / 5초 / 8초 / 15초 / 30초` 간격으로 자동 순환 표시하며, 화면 상단 중앙에 **반투명 글래스 오버레이**로 `상태코드 · 사이트 이름 · 클릭 가능한 최종 URL · 순번 · 응답시간`과 진행 바를 표시합니다.
   - **`전체 N개 모아보기`** 갤러리 뷰와 **`⛶ 전체 화면`(Fullscreen)** 모드를 지원합니다.
 
-### 3. 사이트 스캐너 (크롤링 · 품질 · 패시브 보안 · 본문 추출)
+### 3. 일반 스캐너 (패시브 크롤링 · 품질 · 보안 감사)
 - **새 스캔**:
   - 최대 탐색 깊이(`Depth`), 최대 페이지 수, 동시 요청 수(`Concurrency`), 요청 간격 제한(`Rate limit`), 타임아웃, `robots.txt` 준수, `sitemap.xml` 탐색, 표준 경로 점검(`.well-known` 등), JavaScript 정적 분석, 본문/Markdown 추출 옵션을 설정해 로컬에서 실행합니다.
   - 실시간 SSE 진행률 스트림과 **일시정지(체크포인트 저장) / 이어서 스캔(Resume)**을 지원합니다.
+- **정확한 텍스트 디코딩**: 응답 `Content-Type` charset → HTML `<meta charset>` → UTF-8 순서로 디코딩하며 `euc-kr`/`cp949`, `shift_jis`, `gb18030`, `windows-1252` 등을 지원합니다.
 - **스캔 결과 탐색기 (6개 분석 탭 + 리포트 다운로드)**:
   - **페이지**: 수집된 모든 URL, HTTP 상태코드, 응답시간, 리다이렉트 횟수, 오류
-  - **보안·품질 이슈**: 누락 보안 헤더(`CSP`, `HSTS`, `X-Frame-Options` 등), 쿠키 보안 속성(`Secure`/`HttpOnly`/`SameSite`), SEO/메타 품질 이슈를 심각도·분류별로 필터링
+  - **보안·품질 이슈**: CSP/HSTS 품질, 쿠키 플래그·`__Host-`/`__Secure-` 접두사, CORS, HTML 혼합 콘텐츠·`target=_blank`·SRI·iframe sandbox·password form, SEO/메타 품질 이슈를 심각도·분류별로 필터링
   - **깨진 링크**: 접속 불가 내부/외부 링크 목록
-  - **JS 엔드포인트**: 정적 JavaScript 분석으로 탐지된 API 경로 및 마스킹된 시크릿 후보(Entropy 포함)
+  - **JS 엔드포인트**: 정적 JavaScript 분석으로 탐지된 API 경로, 확장된 시크릿 후보(Entropy·마스킹), 위험 sink(`innerHTML`, `eval`, `postMessage` 등)
   - **추출 본문**: 가독성 높은 텍스트·Markdown 본문 미리보기 및 `SHA-256` 해시
-  - **기술 스택**: 응답 헤더·HTML 시그니처 기반 프레임워크/서버/CDN 탐지
-  - **리포트 내보내기**: `JSON`, `Markdown`, 오프라인 단일 `HTML` 리포트 다운로드
+  - **기술 스택**: 응답 헤더·쿠키·HTML 시그니처 기반 서버/CDN/프레임워크/CMS 탐지
+  - **보안 등급**: 심각도 가중치 기반 A~F 등급과 페이지별 등급
+  - **리포트 내보내기**: `JSON`, `Markdown`, 오프라인 단일 `HTML`, `SARIF 2.1.0`, `CSV` 다운로드
+
+### 4. 공격 스캐너 (액티브 · 증거 기반 검증)
+- **별도 엔진**: 패시브 파이프라인과 분리된 `src/active/**` 엔진. `공격 스캔` 메뉴 또는 CLI `attack` 명령으로 실행합니다.
+- **17개 프로브**:
+  - HTTP 메서드(`OPTIONS`/`TRACE`, 파괴적 모드에서 `PUT`/`DELETE`/`PATCH`)
+  - CORS 반사·credentials·wildcard, 오픈 리다이렉트, 반사 XSS(HTML/속성/스크립트 컨텍스트)
+  - SQL 인젝션(에러 기반·Boolean 차분·aggressive 시간 기반), 경로 traversal/LFI
+  - 민감 경로 discovery(VCS·env·backup·admin·actuator·CI·DB dump), API 문서/GraphQL introspection
+  - JWT 분석, TLS 인증서, WAF fingerprint, Host header/CRLF(aggressive)
+  - 디렉터리 리스팅, 디버그/스택트레이스, 소스맵 노출, 로그인/관리자 surface
+- **강도 프로필**: `light`(약 80 요청) / `normal`(약 300) / `aggressive`(약 800). 공유 요청 예산·호스트별 rate limit·동시성 상한·타임아웃을 강제합니다.
+- **스코프 고정**: seed 호스트와 `allowedHosts` 밖으로 나가는 요청·리다이렉트를 차단하고, DNS 결과가 사설/루프백 대역이면 기본 차단합니다. `allowPrivateHosts`로 로컬 fixture 테스트가 가능합니다.
+- **증거 모델**: 각 발견 항목에 `severity`, `confidence`, `probe`, 요청/응답 증거, CWE/OWASP, remediation을 포함합니다. 시크릿·JWT는 저장 전에 마스킹되고 증거 길이는 제한됩니다.
+- **파괴적 프로브 분리**: `PUT`/`DELETE`/`PATCH`는 `destructive` 옵션을 명시해야만 전송합니다. `aggressive` 강도만으로는 활성화되지 않습니다.
+- **리포트**: JSON / Markdown / 오프라인 HTML. UI에서 실시간 진행률(현재 프로브·요청 수·발견 수)과 결과를 확인하고 리포트를 다운로드합니다.
 
 ---
 
@@ -77,8 +96,11 @@
 # 웹 GUI 실행
 node dist/app/cli.js ui --open
 
-# 사이트 크롤링 및 분석 + 리포트 생성
+# 사이트 크롤링 및 분석 + 리포트 생성 (패시브)
 node dist/app/cli.js crawl https://example.com --max-pages 100 --report-dir ./reports
+
+# 액티브 공격 스캔 + 리포트 생성
+node dist/app/cli.js attack https://example.com --intensity normal --report-dir ./reports
 
 # 일시정지된 스캔 이어서 실행
 node dist/app/cli.js resume <scanId> --max-pages 200
@@ -113,16 +135,20 @@ Site_Scan/
 ├── SiteScan.bat             # Windows 원클릭 실행/재시작 런처
 ├── monitors.example.json    # 모니터링 URL 사전 등록 예시 파일
 ├── docs/
-│   └── GUIDE.md             # 상세 사용자 가이드
+│   ├── GUIDE.md             # 상세 사용자 가이드
+│   ├── SCANNER_ARCHITECTURE.md
+│   ├── SCANNER_PASSIVE.md
+│   └── SCANNER_OFFENSIVE.md
 ├── src/
 │   ├── crawler/             # HTTP Fetcher, Rate Limiter, robots.txt, 크롤러 엔진
 │   ├── analyzers/           # 보안 헤더/쿠키, 품질 감사, JS 정적 분석, 본문 추출
+│   ├── active/              # 액티브 스캐너 엔진, 스코프 가드, 17개 프로브
 │   ├── storage/             # SQLite 스캔 세션·체크포인트·Diff 저장소
-│   ├── reporter/            # JSON / Markdown / 오프라인 HTML 리포터 & 아카이버
-│   ├── app/                 # CLI 진입점, 스캔 러너, SSRF 호스트 가드
-│   └── ui/                  # 로컬 웹 서버, REST/SSE API, 모니터링 매니저, 헤드리스 스크린샷 캡처
+│   ├── reporter/            # JSON / Markdown / HTML / SARIF / CSV 리포터 & 아카이버
+│   ├── app/                 # CLI 진입점, 스캔 러너, 공격 러너, SSRF 호스트 가드
+│   └── ui/                  # 로컬 웹 서버, REST/SSE API, 모니터링·스캔·공격 매니저
 ├── web/                     # React 19 + Vite 6 웹 대시보드
-└── tests/                   # 크롤러·분석기·스토리지·모니터링·웹 UI 테스트 (103개)
+└── tests/                   # 크롤러·분석기·스토리지·액티브·모니터링·웹 UI 테스트
 ```
 
 ---
@@ -130,4 +156,5 @@ Site_Scan/
 ## 보안 설계
 - **로컬 바인딩 기본값**: 웹 UI 서버는 `127.0.0.1`에만 바인딩되며 `Origin` 검증으로 CSRF 요청을 차단합니다.
 - **SSRF 방어**: 기본적으로 `localhost` 및 사설 IP 대역 접근을 차단하며, 명시적으로 허용 옵션을 켠 경우에만 접근합니다.
+- **액티브 스캔 스코프**: 공격 스캔은 seed 호스트/`allowedHosts`와 DNS 결과를 매 요청 전에 검사하고, 리다이렉트도 스코프 안에서만 따라갑니다. 파괴적 메서드는 별도 옵션 없이는 전송하지 않습니다.
 - **안전한 미리보기 & 이스케이프**: 모든 비신뢰 HTML/증거 문자열은 이스케이프 처리되며, HTML 스냅샷은 `sandbox=""` 및 엄격한 CSP 헤더로 격리됩니다.

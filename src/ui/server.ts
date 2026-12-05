@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { join, extname } from 'node:path';
 import type { UiServerHandle, UiServerOptions } from '../types/index.js';
 import { handleApiRequest } from './api.js';
+import { AttackJobManager } from './attack-job-manager.js';
 import { ScanJobManager } from './job-manager.js';
 import { SiteMonitorManager } from './monitor-manager.js';
 import { resolveSafeStaticPath } from './security.js';
@@ -21,6 +22,7 @@ function end(res: ServerResponse, status: number, body: string): void {
 export async function createUiServer(options: UiServerOptions): Promise<UiServerHandle> {
   const staticDir = options.staticDir ?? join(process.cwd(), 'dist', 'web');
   const manager = new ScanJobManager(options.dbPath);
+  const attackManager = new AttackJobManager();
   const monitorManager = new SiteMonitorManager(options.dbPath, options.monitorsFilePath);
   const sockets = new Set<{ destroy(): void }>();
   let boundPort = options.port;
@@ -32,7 +34,7 @@ export async function createUiServer(options: UiServerOptions): Promise<UiServer
       end(res, 403, 'Forbidden');
       return;
     }
-    if (await handleApiRequest(req, res, manager, monitorManager, options.host, boundPort)) return;
+    if (await handleApiRequest(req, res, manager, monitorManager, options.host, boundPort, attackManager)) return;
     if (req.method !== 'GET' && req.method !== 'HEAD') { end(res, 405, 'Method not allowed'); return; }
     const pathname = (() => {
       try { return new URL(requestUrl, `http://${options.host}:${boundPort}`).pathname; }
@@ -78,6 +80,7 @@ export async function createUiServer(options: UiServerOptions): Promise<UiServer
     url, host: options.host, port,
     close: async () => {
       await manager.close();
+      await attackManager.close();
       await monitorManager.close();
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

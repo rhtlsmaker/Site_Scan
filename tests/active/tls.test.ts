@@ -81,5 +81,16 @@ describe('TLS certificate probe', () => {
     expect(result.findings.length).toBeGreaterThan(0);
     expect(evidence).toMatch(/self-signed|expired|expiring/i);
     expect(evidence).toMatch(/TLS|cipher|localhost/i);
+
+    const budgetExhausted = await runActiveScan({
+      targetUrl: baseUrl,
+      allowPrivateHosts: true,
+      probes: ['tls-certificate'],
+      maxRequests: 1,
+      rateLimitMs: 0,
+      timeoutMs: 3000,
+    });
+    expect(budgetExhausted.requestsUsed).toBe(1);
+    expect(budgetExhausted.budgetExhausted).toBe(true);
   });
 });

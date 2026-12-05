@@ -205,7 +205,7 @@ export class ScanRunner implements IScanRunner {
   async exportReport(
     scanId: string,
     dbPath: string,
-    options: { reportDir: string; formats: Array<'json' | 'md' | 'html'>; archiveDir?: string },
+    options: { reportDir: string; formats: Array<'json' | 'md' | 'html' | 'sarif' | 'csv'>; archiveDir?: string },
   ): Promise<ReportArtifacts> {
     const store = this.dependencies.createScanStore(dbPath);
     try {

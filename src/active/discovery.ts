@@ -81,8 +81,9 @@ async function fetchOptional(client: ActiveHttpClient, url: string): Promise<Act
   try {
     return await client.request(url);
   } catch (error) {
-    if (error instanceof RequestBudgetExceededError || error instanceof ScopeViolationError) throw error;
+    if (error instanceof RequestBudgetExceededError) throw error;
     if (error instanceof Error && error.name === 'AbortError') throw error;
+    if (error instanceof ScopeViolationError) return null;
     return null;
   }
 }

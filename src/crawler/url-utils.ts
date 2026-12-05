@@ -70,7 +70,11 @@ function normalizePath(pathname: string): string {
  * blocked by default (`allowPrivateHosts === false`) to prevent SSRF.
  */
 export function isPrivateHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  let host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  const zoneIndex = host.indexOf('%');
+  if (zoneIndex !== -1) {
+    host = host.slice(0, zoneIndex);
+  }
   if (host === 'localhost' || host.endsWith('.localhost')) {
     return true;
   }
@@ -79,7 +83,7 @@ export function isPrivateHost(hostname: string): boolean {
   if (version === 4) {
     return isPrivateIPv4(host);
   }
-  if (version === 6) {
+  if (version === 6 || host.includes(':')) {
     return isPrivateIPv6(host);
   }
   return false;
@@ -92,8 +96,9 @@ function isPrivateIPv4(ip: string): boolean {
   }
   const a = octets[0] ?? -1;
   const b = octets[1] ?? -1;
-  if (ip === '0.0.0.0') return true;
+  if (a === 0) return true; // 0.0.0.0/8
   if (a === 10) return true; // 10.0.0.0/8
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10
   if (a === 127) return true; // 127.0.0.0/8
   if (a === 169 && b === 254) return true; // 169.254.0.0/16
   if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
@@ -106,9 +111,23 @@ function isPrivateIPv6(ip: string): boolean {
   if (!groups) {
     return false;
   }
+  // :: unspecified (0:0:0:0:0:0:0:0)
+  if (groups.every((value) => value === 0)) return true;
   // ::1 loopback
   const isLoopback = groups.every((value, index) => value === (index === 7 ? 1 : 0));
   if (isLoopback) return true;
+  // ::ffff:w.x.y.z / 0:0:0:0:0:ffff:w.x.y.z IPv4-mapped IPv6
+  const isIpv4Mapped = groups[0] === 0
+    && groups[1] === 0
+    && groups[2] === 0
+    && groups[3] === 0
+    && groups[4] === 0
+    && groups[5] === 0xffff;
+  if (isIpv4Mapped) {
+    const high = groups[6] ?? 0;
+    const low = groups[7] ?? 0;
+    return isPrivateIPv4(`${high >>> 8}.${high & 0xff}.${low >>> 8}.${low & 0xff}`);
+  }
   const first = groups[0] ?? 0;
   // fc00::/7 unique-local
   if ((first & 0xfe00) === 0xfc00) return true;
@@ -123,6 +142,17 @@ function parseIPv6(ip: string): number[] | null {
   if (zoneIndex !== -1) {
     ip = ip.slice(0, zoneIndex);
   }
+  const lastColon = ip.lastIndexOf(':');
+  if (lastColon !== -1 && ip.slice(lastColon + 1).includes('.')) {
+    const ipv4Part = ip.slice(lastColon + 1);
+    const octets = ipv4Part.split('.').map((part) => Number(part));
+    if (octets.length !== 4 || octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) {
+      return null;
+    }
+    const high = ((octets[0] ?? 0) << 8) | (octets[1] ?? 0);
+    const low = ((octets[2] ?? 0) << 8) | (octets[3] ?? 0);
+    ip = `${ip.slice(0, lastColon)}:${high.toString(16)}:${low.toString(16)}`;
+  }
   const halves = ip.split('::');
   if (halves.length > 2) return null;
 
@@ -130,7 +160,7 @@ function parseIPv6(ip: string): number[] | null {
     if (text === '') return [];
     const groups: number[] = [];
     for (const group of text.split(':')) {
-      if (group === '') return null;
+      if (!/^[0-9a-f]{1,4}$/i.test(group)) return null;
       const value = Number.parseInt(group, 16);
       if (!Number.isInteger(value) || value < 0 || value > 0xffff) return null;
       groups.push(value);

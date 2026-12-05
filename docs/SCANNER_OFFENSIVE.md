@@ -80,6 +80,10 @@ attack <url> [--intensity light|normal|aggressive] [--max-requests N]
 
 The default report directory is `./reports`. The command prints a concise summary and all three artifact paths. `--json` prints the structured result and artifact paths instead. Invalid numeric options and intensities are rejected before scanning.
 
+## Web UI
+
+The dashboard adds a **공격 스캔 (Attack Scan)** view next to the passive scanner. It streams phase, current probe, request count, and finding count over SSE. Completed results render severity summary cards, per-finding evidence/CWE/remediation, and JSON/Markdown/HTML downloads. Results are session-scoped and listed under both the Attack Scan view and the history view's active-scan panel. A completed result can be reopened with `?view=attack&attack=<attackId>` while the server process is alive.
+
 ## Evidence model
 
 Each `ActiveFinding` contains:

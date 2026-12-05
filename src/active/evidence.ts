@@ -3,26 +3,22 @@ import type { ActiveFinding, ActiveResponse } from './types.js';
 
 const EVIDENCE_LIMIT = 500;
 const JWT_PATTERN = /eyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*/g;
-const SECRET_PATTERN = /(["']?(?:authorization|proxy-authorization|cookie|set-cookie|token|secret|password|passwd|api[_-]?key|access[_-]?key|session)["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s&,;<>]+)/gi;
+const SECRET_PATTERN = /(["']?(?:authorization|proxy-authorization|cookie|set-cookie|token|secret|password|passwd|api[_-]?key|access[_-]?key|session)["']?\s*[:=]\s*)("[^"]*"|'[^']*'|(?:(?:bearer|basic|digest|token|negotiate|aws4-hmac-sha256)\s+)+[^\s&,;<>]+|[^\s&,;<>]+)/gi;
+const AUTH_SCHEME_PATTERN = /\b((?:Bearer|Basic)\s+)([^\s"',;<>]+)/gi;
 
 export function sanitizeEvidence(value: string, limit = EVIDENCE_LIMIT): string {
   const redacted = value
     .replace(JWT_PATTERN, '[REDACTED_JWT]')
-    .replace(SECRET_PATTERN, (_match, prefix: string, value: string) => {
-      const quote = value.startsWith('"') ? '"' : value.startsWith("'") ? "'" : '';
+    .replace(SECRET_PATTERN, (_match, prefix: string, secretValue: string) => {
+      const quote = secretValue.startsWith('"') ? '"' : secretValue.startsWith("'") ? "'" : '';
       return `${prefix}${quote}[REDACTED]${quote}`;
     })
+    .replace(AUTH_SCHEME_PATTERN, '$1[REDACTED]')
     .replace(/\r/g, '\\r')
     .replace(/\n/g, '\\n')
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
-  const escaped = redacted
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-  if (escaped.length <= limit) return escaped;
-  return `${escaped.slice(0, Math.max(0, limit - 1))}…`;
+  if (redacted.length <= limit) return redacted;
+  return `${redacted.slice(0, Math.max(0, limit - 1))}…`;
 }
 
 export function safeFindingUrl(rawUrl: string): string {

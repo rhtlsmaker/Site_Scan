@@ -138,6 +138,29 @@ describe('response text decoding', () => {
     expect(decodeTextBody(directCharsetDocument, 'text/html; charset=cp949')).toContain('안녕');
     expect(decodeTextBody(Buffer.from('plain utf8'), 'text/plain')).toBe('plain utf8');
   });
+
+  it('uses UTF BOMs before header or meta charset declarations', () => {
+    const utf8 = Buffer.concat([
+      Buffer.from([0xef, 0xbb, 0xbf]),
+      Buffer.from('café', 'utf8'),
+    ]);
+    expect(decodeTextBody(utf8, 'text/plain; charset=windows-1252')).toBe('café');
+
+    const utf16le = Buffer.concat([
+      Buffer.from([0xff, 0xfe]),
+      Buffer.from('Hello Ω', 'utf16le'),
+    ]);
+    expect(decodeTextBody(utf16le, 'text/plain; charset=utf-8')).toBe('Hello Ω');
+
+    const littleEndianText = Buffer.from('Hello Ω', 'utf16le');
+    const bigEndianText = Buffer.alloc(littleEndianText.length);
+    for (let index = 0; index < littleEndianText.length; index += 2) {
+      bigEndianText[index] = littleEndianText[index + 1] ?? 0;
+      bigEndianText[index + 1] = littleEndianText[index] ?? 0;
+    }
+    const utf16be = Buffer.concat([Buffer.from([0xfe, 0xff]), bigEndianText]);
+    expect(decodeTextBody(utf16be, 'text/html; charset=windows-1252')).toBe('Hello Ω');
+  });
 });
 
 describe('security header quality', () => {
@@ -164,6 +187,12 @@ describe('security header quality', () => {
     expect(titles).toContain('X-Frame-Options has an invalid or conflicting value');
     expect(titles).toContain('Referrer-Policy may disclose full URLs');
     expect(titles).toContain('Wildcard CORS is combined with credentials');
+    expect(findings.find((item) => item.title === 'Wildcard CORS is combined with credentials')?.severity).toBe(
+      'medium',
+    );
+    expect(
+      findings.find((item) => item.title === 'Wildcard CORS is combined with credentials')?.description,
+    ).toContain('invalid credentialed CORS combination');
     expect(titles).toContain('CORS allows wildcard request headers');
     expect(findings.some((item) => item.category === 'security-header-info' && item.title.includes('cross-origin'))).toBe(
       true,
@@ -196,6 +225,42 @@ describe('security header quality', () => {
       true,
     );
   });
+
+  it('uses an informational HTTPS-upgrade finding instead of missing-HSTS severity on HTTP', () => {
+    const result = evaluateHeaders('http://example.test/', {});
+
+    expect(result.report.missing).toContain('strict-transport-security');
+    expect(result.findings.some((item) => item.title === 'Missing security header: strict-transport-security')).toBe(
+      false,
+    );
+    const upgrade = result.findings.find((item) => item.title === 'HTTPS upgrade recommended before HSTS');
+    expect(upgrade?.category).toBe('security-header-info');
+    expect(upgrade?.severity).toBe('info');
+  });
+
+  it('suppresses ineffective unsafe-inline CSP sources and uses the last valid Referrer-Policy', () => {
+    const csp = evaluateHeaders('https://example.test/', {
+      'content-security-policy':
+        "script-src 'unsafe-inline' 'nonce-abc123'; style-src 'unsafe-inline' 'sha256-AbCdEf1234567890='",
+    });
+    expect(csp.findings.some((item) => item.title.includes('unsafe-inline'))).toBe(false);
+
+    const safeReferrerPolicy = evaluateHeaders('https://example.test/', {
+      'referrer-policy': 'unsafe-url, invalid-policy, strict-origin-when-cross-origin',
+    });
+    expect(safeReferrerPolicy.findings.some((item) => item.title === 'Referrer-Policy may disclose full URLs')).toBe(
+      false,
+    );
+
+    const weakReferrerPolicy = evaluateHeaders('https://example.test/', {
+      'referrer-policy': 'strict-origin, invalid-policy, unsafe-url, also-invalid',
+    });
+    const weakFinding = weakReferrerPolicy.findings.find(
+      (item) => item.title === 'Referrer-Policy may disclose full URLs',
+    );
+    expect(weakFinding?.severity).toBe('medium');
+    expect(weakFinding?.evidence).toBe('Referrer-Policy: unsafe-url');
+  });
 });
 
 describe('cookie quality', () => {
@@ -220,11 +285,107 @@ describe('cookie quality', () => {
     expect(evidence).not.toContain(hostValue);
     expect(evidence).not.toContain(secureValue);
     expect(evidence).not.toContain(sessionValue);
-    expect(result.issues.find((item) => item.cookieName === '__Host-session')?.rawHeader).toContain(hostValue);
+    const issue = result.issues.find((item) => item.cookieName === '__Host-session');
+    expect(issue?.rawHeader).toBe(
+      '__Host-session=***; Domain=example.test; Path=/private; SameSite=None; Max-Age=4000000',
+    );
+    expect(issue?.rawHeader).toContain('Domain=example.test; Path=/private; SameSite=None');
+    expect(JSON.stringify(result)).not.toContain(hostValue);
+    expect(JSON.stringify(result)).not.toContain(secureValue);
+    expect(JSON.stringify(result)).not.toContain(sessionValue);
   });
 });
 
 describe('HTML security and quality audit', () => {
+  it('requires an exact HTML MIME essence', () => {
+    const wrongMime = new PageAnalyzer().analyze(
+      makeInput({ contentType: 'text/htmlx', body: '<html><head><title>Fixture</title></head><body><h1>H</h1></body></html>' }),
+    );
+    expect(wrongMime.meta).toBeUndefined();
+    expect(wrongMime.links).toEqual([]);
+
+    const html = new PageAnalyzer().analyze(
+      makeInput({ contentType: 'text/html; charset=utf-8', body: '<html><head><title>Fixture</title></head><body><h1>H</h1></body></html>' }),
+    );
+    expect(html.meta?.title).toBe('Fixture');
+  });
+
+  it('resolves fragment-only links against base href and skips only same-document fragments', () => {
+    const based = new PageAnalyzer().analyze(
+      makeInput({
+        body: '<html><head><base href="https://cdn.example.test/docs/"></head><body><a href="#section">Section</a></body></html>',
+      }),
+    );
+    expect(based.links.map((link) => link.targetUrl)).toEqual([
+      'https://cdn.example.test/docs/#section',
+    ]);
+
+    const sameDocument = new PageAnalyzer().analyze(
+      makeInput({ body: '<html><body><a href="#section">Section</a></body></html>' }),
+    );
+    expect(sameDocument.links).toEqual([]);
+  });
+
+  it('accepts current-password autocomplete and recognizes only actual event-handler attributes', () => {
+    const output = new PageAnalyzer().analyze(
+      makeInput({
+        body: `<html><body>
+          <form method="post"><input type="password" autocomplete="current-password"></form>
+          <button onclick="run()">Click</button>
+          <div onload="run()" onion="not an event" oncustom="not an event"></div>
+        </body></html>`,
+      }),
+    );
+
+    expect(output.findings.some((item) => item.title === 'Password form does not restrict autocomplete')).toBe(
+      false,
+    );
+    const eventFinding = output.findings.find((item) => item.title === 'Inline event handlers are present');
+    expect(eventFinding?.evidence).toBe('Event handler attributes: onclick, onload');
+    expect(eventFinding?.evidence).not.toContain('onion');
+    expect(eventFinding?.evidence).not.toContain('oncustom');
+  });
+
+  it('redacts query credentials from redirect and meta-refresh evidence', () => {
+    const output = new PageAnalyzer().analyze(
+      makeInput({
+        redirectChain: [
+          {
+            url: 'https://example.test/start?access_token=redirect-secret',
+            statusCode: 302,
+            location: '/next?code=location-secret',
+          },
+          {
+            url: 'https://example.test/next?session=session-secret',
+            statusCode: 301,
+            location: '/final?jwt=location-jwt-secret',
+          },
+        ],
+        body: `<html><head>
+          <meta http-equiv="refresh" content="0;url=https://redirect.example.test/path?access_token=meta-secret&amp;code=oauth-secret">
+        </head><body></body></html>`,
+      }),
+    );
+    const evidence = output.findings.map((item) => item.evidence ?? '').join('\n');
+
+    for (const secret of [
+      'redirect-secret',
+      'location-secret',
+      'session-secret',
+      'location-jwt-secret',
+      'meta-secret',
+      'oauth-secret',
+    ]) {
+      expect(evidence).not.toContain(secret);
+    }
+    expect(output.findings.find((item) => item.category === 'redirect')?.evidence).toContain(
+      'access_token',
+    );
+    expect(output.findings.find((item) => item.title === 'Meta refresh can redirect visitors')?.evidence).toContain(
+      'access_token',
+    );
+  });
+
   it('finds mixed content, unsafe targets/forms, missing SRI, and resolves references against base href', () => {
     const sourceMapDirective = '/' + '/# sourceMappingURL=app.js.map';
     const body = `<!doctype html>
@@ -350,6 +511,30 @@ describe('JavaScript static analysis', () => {
       expect(serialized).not.toContain(raw);
     }
     expect(serialized).toContain('***REDACTED***');
+  });
+
+  it('classifies JWTs as JWT and only matches Discord tokens with the real token shape', () => {
+    const jwt = [
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9',
+      'eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0',
+      'SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c',
+    ].join('.');
+    const discord = `${'A'.repeat(24)}.${'B'.repeat(6)}.${'C'.repeat(27)}`;
+    const mfaDiscord = `mfa.${'D'.repeat(84)}`;
+    const looseNonDiscord = `${'E'.repeat(20)}.${'F'.repeat(10)}.${'G'.repeat(20)}`;
+
+    const result = new JsAnalyzer().analyze({
+      sourceUrl: `${PAGE_URL}/tokens.js`,
+      code: `const jwt = "${jwt}"; const discord = "${discord}"; const mfa = "${mfaDiscord}"; const other = "${looseNonDiscord}";`,
+    });
+    const types = result.secretCandidates.map((candidate) => candidate.type);
+
+    expect(types).toContain('jwt');
+    expect(types).toContain('discord-bot-token');
+    expect(types.filter((type) => type === 'discord-bot-token')).toHaveLength(2);
+    expect(
+      result.secretCandidates.find((candidate) => candidate.redactedMatch === `${jwt.slice(0, 4)}***REDACTED***${jwt.slice(-4)}`)?.type,
+    ).toBe('jwt');
   });
 
   it('fingerprints expanded infrastructure, frameworks, libraries, analytics and services deterministically', () => {

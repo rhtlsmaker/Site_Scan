@@ -1,8 +1,8 @@
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import type { ScanSession } from '../../../src/types/index.js';
-import type { ResumeScanRequest, ScanListResponse } from '../../../src/types/ui.js';
-import { fetchScans } from '../api/client.js';
+import type { AttackJobInfo, ResumeScanRequest, ScanListResponse } from '../../../src/types/ui.js';
+import { fetchAttacks, fetchScans } from '../api/client.js';
 
 type HistoryScan = ScanListResponse['scans'][number];
 
@@ -11,6 +11,7 @@ interface HistoryViewProps {
   scans?: HistoryScan[];
   onResume?: (scanId: string, request: ResumeScanRequest) => Promise<void>;
   onExplore?: (scanId: string) => void;
+  onOpenAttack?: (attackId: string) => void;
 }
 
 function formatDate(value: string): string {
@@ -32,8 +33,9 @@ function statusLabel(status: ScanSession['status']): string {
   }
 }
 
-export function HistoryView({ refreshToken = 0, scans: providedScans, onResume, onExplore }: HistoryViewProps) {
+export function HistoryView({ refreshToken = 0, scans: providedScans, onResume, onExplore, onOpenAttack }: HistoryViewProps) {
   const [scans, setScans] = useState<HistoryScan[]>(providedScans ?? []);
+  const [attacks, setAttacks] = useState<AttackJobInfo[]>([]);
   const [loading, setLoading] = useState(providedScans === undefined);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
@@ -61,6 +63,21 @@ export function HistoryView({ refreshToken = 0, scans: providedScans, onResume, 
         if (mounted) setLoading(false);
       });
 
+    return () => {
+      mounted = false;
+    };
+  }, [providedScans, refreshToken, refresh]);
+
+  useEffect(() => {
+    if (providedScans !== undefined) return undefined;
+    let mounted = true;
+    fetchAttacks()
+      .then((response) => {
+        if (mounted) setAttacks(response.attacks);
+      })
+      .catch(() => {
+        // Active scan history is session-scoped; a failure must not hide passive history.
+      });
     return () => {
       mounted = false;
     };
@@ -133,7 +150,35 @@ export function HistoryView({ refreshToken = 0, scans: providedScans, onResume, 
           </div>
         )}
       </div>
-      <p className="privacy-note"><span className="safe-mark">⌂</span> 모든 스캔 데이터는 이 PC의 로컬 SQLite DB에만 저장됩니다.</p>
+      <div className="panel history-panel">
+        <div className="table-heading">
+          <div><h2>공격 스캔 (세션)</h2><p className="muted">현재 서버 세션에서 실행한 액티브 스캔 {attacks.length}건</p></div>
+          <span className="table-label">Active engine</span>
+        </div>
+        {attacks.length === 0 ? (
+          <div className="empty-state"><span className="empty-icon">⚔</span><strong>아직 공격 스캔 기록이 없습니다</strong><span>공격 스캔 메뉴에서 첫 스캔을 실행하세요.</span></div>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead><tr><th>대상 URL</th><th>강도</th><th>상태</th><th>발견</th><th>요청</th><th>시작 시각</th><th>작업</th></tr></thead>
+              <tbody>
+                {attacks.map((attack) => (
+                  <tr key={attack.attackId}>
+                    <td className="url-cell">{attack.targetUrl}</td>
+                    <td>{attack.intensity}</td>
+                    <td><span className={`status-pill status-${attack.status}`}><span className="status-dot" />{attack.status}</span></td>
+                    <td>{attack.findingsCount}</td>
+                    <td>{attack.requestsUsed}/{attack.maxRequests}</td>
+                    <td>{formatDate(attack.startedAt)}</td>
+                    <td><button className="button button-small button-secondary" type="button" onClick={() => onOpenAttack?.(attack.attackId)}>결과 보기</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      <p className="privacy-note"><span className="safe-mark">⌂</span> 모든 스캔 데이터는 이 PC의 로컬 SQLite DB에만 저장됩니다. 공격 스캔 결과는 현재 서버 세션에 보관됩니다.</p>
     </section>
   );
 }

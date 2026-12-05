@@ -251,8 +251,10 @@ function detect(response: ActiveResponse): Map<WafVendor, VendorMatch> {
         if (signature.pattern.test(name)) addMatch(rule, 'cookie', signature.confidence, `${signature.evidence}: ${name}=[REDACTED]`);
       }
     }
-    for (const signature of rule.body) {
-      if (signature.pattern.test(response.body)) addMatch(rule, 'body', signature.confidence, signature.evidence);
+    if (response.status >= 400) {
+      for (const signature of rule.body) {
+        if (signature.pattern.test(response.body)) addMatch(rule, 'body', signature.confidence, signature.evidence);
+      }
     }
   }
   return matches;

@@ -73,12 +73,12 @@ interface UiOptions {
   monitorsFile?: string;
 }
 
-export function parseFormats(value: string): Array<'json' | 'md' | 'html'> {
+export function parseFormats(value: string): Array<'json' | 'md' | 'html' | 'sarif' | 'csv'> {
   const formats = [...new Set(value.split(',').map((format) => format.trim().toLocaleLowerCase()))];
-  if (formats.length === 0 || formats.some((format) => !['json', 'md', 'html'].includes(format))) {
-    throw new Error(`Invalid report formats: ${value}. Expected json, md, and/or html.`);
+  if (formats.length === 0 || formats.some((format) => !['json', 'md', 'html', 'sarif', 'csv'].includes(format))) {
+    throw new Error(`Invalid report formats: ${value}. Expected json, md, html, sarif, and/or csv.`);
   }
-  return formats as Array<'json' | 'md' | 'html'>;
+  return formats as Array<'json' | 'md' | 'html' | 'sarif' | 'csv'>;
 }
 
 function integerOption(value: string, name: string, minimum = 0): number {
@@ -125,8 +125,8 @@ function crawlConfig(url: string, options: CrawlOptions): ScanConfig {
   };
 }
 
-function printArtifacts(artifacts: { jsonPath?: string; markdownPath?: string; htmlPath?: string; archivedFiles: string[] }): void {
-  for (const file of [artifacts.jsonPath, artifacts.markdownPath, artifacts.htmlPath, ...artifacts.archivedFiles]) {
+function printArtifacts(artifacts: { jsonPath?: string; markdownPath?: string; htmlPath?: string; sarifPath?: string; csvPath?: string; archivedFiles: string[] }): void {
+  for (const file of [artifacts.jsonPath, artifacts.markdownPath, artifacts.htmlPath, artifacts.sarifPath, artifacts.csvPath, ...artifacts.archivedFiles]) {
     if (file) console.log(file);
   }
 }

@@ -86,7 +86,8 @@ export class ActiveScope {
     if (this.allowPrivateHosts) return url;
     // Literal addresses have already been checked. Resolve names to prevent public
     // hostnames from directing the scanner to loopback or private addresses.
-    if (isIP(url.hostname.replace(/^\[|\]$/g, ''))) return url;
+    const literalHost = url.hostname.replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+    if (isIP(literalHost)) return url;
     let addresses: Array<{ address: string }>;
     try {
       addresses = await lookup(url.hostname, { all: true, verbatim: true });

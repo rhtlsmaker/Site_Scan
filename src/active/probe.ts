@@ -15,12 +15,12 @@ export async function probeRequest(
   } catch (error) {
     if (
       error instanceof RequestBudgetExceededError
-      || error instanceof ScopeViolationError
       || context.options.signal?.aborted
       || (error instanceof Error && error.name === 'AbortError')
     ) {
       throw error;
     }
+    if (error instanceof ScopeViolationError) return null;
     return null;
   }
 }
@@ -73,13 +73,14 @@ export function normalizedSimilarity(left: string, right: string): boolean {
   const b = normalizeBody(right);
   if (a === b) return true;
   if (!a.length || !b.length) return a === b;
-  const aTokens = new Set(a.split(/([\s<>"']+)/).filter(Boolean));
-  const bTokens = new Set(b.split(/([\s<>"']+)/).filter(Boolean));
+  const aTokens = new Set(a.split(/[\s<>"']+/).filter(Boolean));
+  const bTokens = new Set(b.split(/[\s<>"']+/).filter(Boolean));
+  if (aTokens.size === 0 || bTokens.size === 0) return aTokens.size === bTokens.size;
   let intersection = 0;
   for (const token of aTokens) if (bTokens.has(token)) intersection += 1;
   const dice = (2 * intersection) / (aTokens.size + bTokens.size);
   const lengthRatio = Math.min(a.length, b.length) / Math.max(a.length, b.length);
-  return dice >= 0.9 || lengthRatio >= 0.96;
+  return dice >= 0.9 && lengthRatio >= 0.9;
 }
 
 export function uniqueInScopeUrls(context: ActiveProbeContext, values: string[]): string[] {

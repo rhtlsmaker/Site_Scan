@@ -4,6 +4,7 @@ coverage/
 *.db
 *.db-wal
 *.db-shm
+*.db-journal
 .tmp/
 .env
 *.log

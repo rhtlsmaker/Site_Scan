@@ -61,12 +61,19 @@ const FILE_SIGNATURES: FileSignature[] = [
   { file: 'Windows boot.ini', pattern: /\[boot loader\]/i, requires: /\[operating systems\]/i },
 ];
 
-function disclosedFile(response: ActiveResponse): { signature: FileSignature; match: RegExpExecArray } | null {
+function hasSignature(body: string, signature: FileSignature): RegExpExecArray | null {
+  const match = signature.pattern.exec(body);
+  if (!match || match.index === undefined) return null;
+  if (signature.requires && !signature.requires.test(body)) return null;
+  return match;
+}
+
+function disclosedFile(response: ActiveResponse, baselineBody: string): { signature: FileSignature; match: RegExpExecArray } | null {
   if (response.status < 200 || response.status >= 300) return null;
   for (const signature of FILE_SIGNATURES) {
-    const match = signature.pattern.exec(response.body);
-    if (!match || match.index === undefined) continue;
-    if (signature.requires && !signature.requires.test(response.body)) continue;
+    const match = hasSignature(response.body, signature);
+    if (!match) continue;
+    if (hasSignature(baselineBody, signature) || baselineBody.includes(match[0])) continue;
     return { signature, match };
   }
   return null;
@@ -98,6 +105,7 @@ function parameterRequestUrl(rawUrl: string, parameter: string, payload: Travers
 }
 
 function traversalFinding(
+  targetUrl: string,
   requestUrl: string,
   response: ActiveResponse,
   file: DisclosedFile,
@@ -112,7 +120,7 @@ function traversalFinding(
     confidence: 'high',
     title: `Path traversal discloses ${file} via ${vector}`,
     description: `A traversal payload in ${vector} returned the content signature of ${file}. User-controlled path segments can escape the intended file directory and read files accessible to the application process.`,
-    url: requestUrl,
+    url: targetUrl,
     method: 'GET',
     requestEvidence: requestEvidence('GET', requestUrl, `traversal_vector=${vector} followRedirects=false`),
     responseEvidence: responseEvidence(response, response.body.slice(Math.max(0, index - 80), Math.min(response.body.length, index + signature.length + 180))),
@@ -161,14 +169,18 @@ export const pathTraversalProbe: ActiveProbe = {
       : PARAMETER_PAYLOADS;
 
     for (const target of parameterTargets) {
+      const baseline = await probeRequest(context, target.url, { followRedirects: false });
+      context.report('path-traversal');
+      if (!baseline) continue;
       for (const payload of parameterPayloads) {
         const requestUrl = parameterRequestUrl(target.url, target.parameter, payload);
         const response = await probeRequest(context, requestUrl, { followRedirects: false });
         context.report('path-traversal');
         if (!response) continue;
-        const disclosure = disclosedFile(response);
+        const disclosure = disclosedFile(response, baseline.body);
         if (!disclosure) continue;
         findings.push(traversalFinding(
+          target.url,
           requestUrl,
           response,
           disclosure.signature.file,
@@ -181,15 +193,20 @@ export const pathTraversalProbe: ActiveProbe = {
     }
 
     for (const base of pathBases(context)) {
+      const baseline = context.discovery.responses.find((entry) => entry.url === base)
+        ?? await probeRequest(context, base, { followRedirects: false });
+      context.report('path-traversal');
+      if (!baseline) continue;
       for (const payload of PATH_PAYLOADS) {
         const requestUrl = `${base}${payload.value}`;
         const response = await probeRequest(context, requestUrl, { followRedirects: false });
         context.report('path-traversal');
         if (!response) continue;
-        const disclosure = disclosedFile(response);
+        const disclosure = disclosedFile(response, baseline.body);
         if (!disclosure) continue;
         const parsed = new URL(requestUrl);
         findings.push(traversalFinding(
+          base,
           requestUrl,
           response,
           disclosure.signature.file,

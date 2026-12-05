@@ -80,22 +80,31 @@ export class CrawlerEngine implements ICrawler {
     const sitemapQueue: string[] = [];
     const seenSitemaps = new Set<string>();
     const seenSitemapUrls = new Set<string>();
+    let allowRules: string[] = [];
     let disallowRules: string[] = [];
 
     let fetched = 0;
     let skipped = 0;
     let errorCount = 0;
-    let aborted = false;
+    let aborted = signal?.aborted ?? false;
 
     const requestHeaders: Record<string, string> = {
       'user-agent': config.userAgent,
       ...(config.headers ?? {}),
     };
-    const fetchControlRateLimited = async (url: string): Promise<FetchResponse> => {
+    const fetchControlRateLimited = async (url: string): Promise<FetchResponse | undefined> => {
+      if (signal?.aborted) {
+        aborted = true;
+        return undefined;
+      }
       const hostname = new URL(url).hostname;
       await limiter.acquire(hostname);
       try {
-        return await this.fetchControl(url, config, allowedHosts, requestHeaders);
+        if (signal?.aborted) {
+          aborted = true;
+          return undefined;
+        }
+        return await this.fetchControl(url, config, allowedHosts, requestHeaders, signal);
       } finally {
         limiter.release();
       }
@@ -131,7 +140,7 @@ export class CrawlerEngine implements ICrawler {
         if (
           recon.respectRobotsTxt &&
           disallowRules.length > 0 &&
-          !isAllowedByRobots(url.pathname, disallowRules)
+          !isAllowedByRobots(url.pathname, disallowRules, allowRules)
         ) {
           if (!robotsDisallowed.includes(normalized)) robotsDisallowed.push(normalized);
           skipped += 1;
@@ -210,19 +219,31 @@ export class CrawlerEngine implements ICrawler {
 
     // Control fetch: robots.txt (disallow rules + sitemap discovery).
     if (recon.respectRobotsTxt || recon.useSitemap) {
-      const robotsUrl = new URL('/robots.txt', seed).toString();
-      const robotsRes = await fetchControlRateLimited(robotsUrl);
-      if (!robotsRes.error && !robotsRes.errorCode && robotsRes.statusCode === 200) {
-        const parsed = parseRobotsTxt(robotsRes.body, config.userAgent);
-        disallowRules = parsed.disallow;
-        if (recon.useSitemap) {
-          for (const sitemap of parsed.sitemaps) addSitemap(sitemap, robotsUrl);
+      if (signal?.aborted) {
+        aborted = true;
+      } else {
+        const robotsUrl = new URL('/robots.txt', seed).toString();
+        const robotsRes = await fetchControlRateLimited(robotsUrl);
+        if (signal?.aborted) aborted = true;
+        if (
+          robotsRes !== undefined &&
+          !signal?.aborted &&
+          !robotsRes.error &&
+          !robotsRes.errorCode &&
+          robotsRes.statusCode === 200
+        ) {
+          const parsed = parseRobotsTxt(robotsRes.body, config.userAgent);
+          allowRules = parsed.allow;
+          disallowRules = parsed.disallow;
+          if (recon.useSitemap) {
+            for (const sitemap of parsed.sitemaps) addSitemap(sitemap, robotsUrl);
+          }
         }
       }
     }
 
     // Fall back to the standard sitemap location when robots.txt has no entries.
-    if (recon.useSitemap && discoveredSitemaps.length === 0) {
+    if (recon.useSitemap && !signal?.aborted && discoveredSitemaps.length === 0) {
       addSitemap(new URL('/sitemap.xml', seed).toString(), seedNorm);
     }
 
@@ -230,10 +251,23 @@ export class CrawlerEngine implements ICrawler {
     if (recon.useSitemap) {
       let sitemapUrlCount = 0;
       while (sitemapQueue.length > 0 && discoveredSitemaps.length <= MAX_SITEMAP_FILES) {
+        if (signal?.aborted) {
+          aborted = true;
+          break;
+        }
         const sitemapUrl = sitemapQueue.shift();
         if (sitemapUrl === undefined) break;
         const sitemapRes = await fetchControlRateLimited(sitemapUrl);
-        if (sitemapRes.error || sitemapRes.errorCode || sitemapRes.statusCode !== 200) continue;
+        if (signal?.aborted) {
+          aborted = true;
+          break;
+        }
+        if (
+          sitemapRes === undefined ||
+          sitemapRes.error ||
+          sitemapRes.errorCode ||
+          sitemapRes.statusCode !== 200
+        ) continue;
 
         const locs = parseSitemapXml(sitemapRes.body);
         if (/<\s*sitemapindex\b/i.test(sitemapRes.body)) {
@@ -255,7 +289,7 @@ export class CrawlerEngine implements ICrawler {
     }
 
     // Probe standard whitelisted metadata/config paths.
-    if (recon.probeStandardPaths) {
+    if (recon.probeStandardPaths && !signal?.aborted) {
       const probeUrls = STANDARD_PATHS.map((path) => new URL(path, seed).toString());
       enqueueLinks(probeUrls, 0, seedNorm);
     }
@@ -385,6 +419,7 @@ export class CrawlerEngine implements ICrawler {
     config: ScanConfig,
     allowedHosts: string[],
     headers: Record<string, string>,
+    signal?: AbortSignal,
   ): Promise<FetchResponse> {
     return this.fetcher.fetch({
       url,
@@ -394,6 +429,7 @@ export class CrawlerEngine implements ICrawler {
       allowPrivateHosts: config.allowPrivateHosts,
       allowedHosts,
       headers,
+      signal,
     });
   }
 

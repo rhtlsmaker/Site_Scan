@@ -1,10 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ScanJobManager } from './job-manager.js';
 import { JobError } from './job-manager.js';
+import type { AttackJobManager } from './attack-job-manager.js';
+import { AttackJobError } from './attack-job-manager.js';
 import type { SiteMonitorManager } from './monitor-manager.js';
 import type { MonitorLogStatusFilter, MonitorTargetInput } from './monitor-types.js';
 import { isAllowedOrigin } from './security.js';
-import type { ResumeScanRequest, StartScanRequest } from '../types/index.js';
+import type { AttackStartRequest, ResumeScanRequest, StartScanRequest } from '../types/index.js';
 
 const jsonHeaders = { 'Content-Type': 'application/json; charset=utf-8' };
 
@@ -34,6 +36,19 @@ function validStart(value: unknown): value is StartScanRequest {
 
 function validResume(value: unknown): value is ResumeScanRequest {
   return isRecord(value);
+}
+
+function validAttackStart(value: unknown): value is AttackStartRequest {
+  return isRecord(value) &&
+    typeof value.targetUrl === 'string' &&
+    (value.allowedHosts === undefined || (Array.isArray(value.allowedHosts) && value.allowedHosts.every((host) => typeof host === 'string'))) &&
+    (value.allowPrivateHosts === undefined || typeof value.allowPrivateHosts === 'boolean') &&
+    (value.intensity === undefined || value.intensity === 'light' || value.intensity === 'normal' || value.intensity === 'aggressive') &&
+    (value.maxRequests === undefined || typeof value.maxRequests === 'number') &&
+    (value.rateLimitMs === undefined || typeof value.rateLimitMs === 'number') &&
+    (value.concurrency === undefined || typeof value.concurrency === 'number') &&
+    (value.timeoutMs === undefined || typeof value.timeoutMs === 'number') &&
+    (value.destructive === undefined || typeof value.destructive === 'boolean');
 }
 
 function validMonitorTarget(value: unknown): value is MonitorTargetInput {
@@ -223,6 +238,103 @@ async function handleMonitorRequest(
   }
 }
 
+async function handleAttackRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  parsed: URL,
+  attackManager: AttackJobManager,
+): Promise<boolean> {
+  if (!parsed.pathname.startsWith('/api/attacks')) return false;
+  try {
+    if (req.method === 'GET' && parsed.pathname === '/api/attacks') {
+      sendJson(res, 200, attackManager.listAttacks());
+      return true;
+    }
+    if (req.method === 'POST' && parsed.pathname === '/api/attacks') {
+      const body = await readJson(req);
+      if (!validAttackStart(body)) throw new AttackJobError('BAD_REQUEST', 'A valid targetUrl and scan options are required');
+      sendJson(res, 202, await attackManager.startAttack(body));
+      return true;
+    }
+    const match = parsed.pathname.match(/^\/api\/attacks\/([^/]+)(?:\/(events|report|cancel))?$/);
+    if (!match) {
+      sendJson(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
+      return true;
+    }
+    const attackId = decodeURIComponent(match[1] ?? '');
+    const action = match[2];
+    if (req.method === 'GET' && action === undefined) {
+      const detail = attackManager.getAttack(attackId);
+      if (!detail) sendJson(res, 404, { error: 'Attack not found', code: 'NOT_FOUND' });
+      else sendJson(res, 200, detail);
+      return true;
+    }
+    if (req.method === 'GET' && action === 'events') {
+      if (!attackManager.getAttack(attackId)) {
+        sendJson(res, 404, { error: 'Attack not found', code: 'NOT_FOUND' });
+        return true;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      });
+      let ended = false;
+      let cleanup: (() => void) | undefined;
+      const write = (event: Parameters<Parameters<typeof attackManager.subscribe>[1]>[0]): void => {
+        if (ended) return;
+        res.write(`data: ${JSON.stringify(event)}\n\n`);
+        if (event.type === 'completed' || event.type === 'failed' || event.type === 'cancelled') {
+          ended = true;
+          cleanup?.();
+          res.end();
+        }
+      };
+      cleanup = attackManager.subscribe(attackId, write);
+      req.on('close', () => { ended = true; cleanup?.(); });
+      return true;
+    }
+    if (req.method === 'GET' && action === 'report') {
+      const format = parsed.searchParams.get('format') ?? '';
+      if (!['json', 'md', 'html'].includes(format)) {
+        sendJson(res, 400, { error: 'format must be json, md, or html', code: 'BAD_FORMAT' });
+        return true;
+      }
+      const content = attackManager.renderReport(attackId, format as 'json' | 'md' | 'html');
+      if (content === undefined) {
+        sendJson(res, 404, { error: 'Attack result not found', code: 'NOT_FOUND' });
+        return true;
+      }
+      const ext = format === 'md' ? 'md' : format;
+      res.writeHead(200, {
+        'Content-Type': format === 'json' ? 'application/json; charset=utf-8' : format === 'html' ? 'text/html; charset=utf-8' : 'text/markdown; charset=utf-8',
+        'Content-Disposition': `attachment; filename="attack-${attackId.replace(/[^A-Za-z0-9._-]+/g, '_')}.${ext}"`,
+      });
+      res.end(content);
+      return true;
+    }
+    if (req.method === 'POST' && action === 'cancel') {
+      sendJson(res, 200, attackManager.cancelAttack(attackId));
+      return true;
+    }
+    sendJson(res, 405, { error: 'Method not allowed', code: 'METHOD_NOT_ALLOWED' });
+    return true;
+  } catch (error) {
+    const status = error instanceof AttackJobError
+      ? (error.code === 'NOT_FOUND' ? 404 : error.code === 'CONFLICT' ? 409 : 400)
+      : 500;
+    if (!res.headersSent) {
+      sendJson(res, status, {
+        error: error instanceof Error ? error.message : String(error),
+        code: error instanceof AttackJobError ? error.code : 'INTERNAL_ERROR',
+      });
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+    return true;
+  }
+}
+
 export async function handleApiRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -230,6 +342,7 @@ export async function handleApiRequest(
   monitorManager: SiteMonitorManager,
   serverHost: string,
   serverPort: number,
+  attackManager?: AttackJobManager,
 ): Promise<boolean> {
   const parsed = new URL(req.url ?? '/', `http://${serverHost}:${serverPort}`);
   if (!parsed.pathname.startsWith('/api/')) return false;
@@ -239,6 +352,13 @@ export async function handleApiRequest(
   }
   try {
     if (await handleMonitorRequest(req, res, parsed, monitorManager)) return true;
+    if (parsed.pathname.startsWith('/api/attacks')) {
+      if (!attackManager) {
+        sendJson(res, 503, { error: 'Active scanner is not available', code: 'UNAVAILABLE' });
+        return true;
+      }
+      if (await handleAttackRequest(req, res, parsed, attackManager)) return true;
+    }
     if (req.method === 'GET' && parsed.pathname === '/api/health') {
       sendJson(res, 200, { ok: true });
       return true;
@@ -294,16 +414,25 @@ export async function handleApiRequest(
     }
     if (req.method === 'GET' && action === 'report') {
       const format = parsed.searchParams.get('format') ?? '';
-      if (!['json', 'md', 'html'].includes(format)) {
-        sendJson(res, 400, { error: 'format must be json, md, or html', code: 'BAD_FORMAT' });
+      if (!['json', 'md', 'html', 'sarif', 'csv'].includes(format)) {
+        sendJson(res, 400, { error: 'format must be json, md, html, sarif, or csv', code: 'BAD_FORMAT' });
         return true;
       }
-      const content = manager.renderReport(scanId, format as 'json' | 'md' | 'html');
+      const content = manager.renderReport(scanId, format as 'json' | 'md' | 'html' | 'sarif' | 'csv');
       if (content === undefined) sendJson(res, 404, { error: 'Scan not found', code: 'NOT_FOUND' });
       else {
         const ext = format === 'md' ? 'md' : format;
+        const contentType = format === 'json'
+          ? 'application/json; charset=utf-8'
+          : format === 'html'
+            ? 'text/html; charset=utf-8'
+            : format === 'sarif'
+              ? 'application/sarif+json; charset=utf-8'
+              : format === 'csv'
+                ? 'text/csv; charset=utf-8'
+                : 'text/markdown; charset=utf-8';
         res.writeHead(200, {
-          'Content-Type': format === 'json' ? 'application/json; charset=utf-8' : format === 'html' ? 'text/html; charset=utf-8' : 'text/markdown; charset=utf-8',
+          'Content-Type': contentType,
           'Content-Disposition': `attachment; filename="report-${scanId}.${ext}"`,
         });
         res.end(content);

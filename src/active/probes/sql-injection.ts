@@ -74,6 +74,7 @@ function excerpt(body: string, index: number, length: number): string {
 }
 
 function sqlFinding(
+  targetUrl: string,
   requestUrl: string,
   parameter: string,
   title: string,
@@ -89,7 +90,7 @@ function sqlFinding(
     confidence,
     title,
     description,
-    url: requestUrl,
+    url: targetUrl,
     method: 'GET',
     requestEvidence: requestEvidence('GET', requestUrl, `parameter=${parameter} non-destructive SQL probe`),
     responseEvidence: responseEvidence(response, evidence),
@@ -172,15 +173,16 @@ function isBooleanDifferential(
 
   const trueMatchesBaseline = normalizedSimilarity(baselineBody, trueBody)
     && lengthDifference(baselineBody, trueBody) < 0.25;
-  // normalizedSimilarity intentionally accepts small length-preserving changes. For the
-  // differential itself, require distinct normalized branches so equal-length result
-  // changes such as "Account found" versus "No account" are not normalized away.
-  const branchesDiffer = trueBody !== falseBody;
-  const falseDiffersFromBaseline = baselineBody !== falseBody;
+  const branchesDiffer = !normalizedSimilarity(trueBody, falseBody);
+  const falseDiffersFromBaseline = !normalizedSimilarity(baselineBody, falseBody);
   return {
     matched: trueMatchesBaseline && branchesDiffer && falseDiffersFromBaseline,
     ...lengths,
   };
+}
+
+function requiredDelayMs(baselineMs: number): number {
+  return Math.max(250, baselineMs + 200, Math.ceil(baselineMs * 2.5));
 }
 
 function timePayloads(base: string): TimePayload[] {
@@ -225,6 +227,7 @@ export const sqlInjectionProbe: ActiveProbe = {
         const databaseError = errorInBody(response.body, baseline.body);
         if (!databaseError) continue;
         findings.push(sqlFinding(
+          target.url,
           requestUrl,
           target.parameter,
           `${databaseError.database} error-based SQL injection in parameter "${target.parameter}"`,
@@ -255,6 +258,7 @@ export const sqlInjectionProbe: ActiveProbe = {
         );
         if (!comparison.matched) continue;
         findings.push(sqlFinding(
+          target.url,
           falseUrl,
           target.parameter,
           `Boolean-based SQL injection in parameter "${target.parameter}"`,
@@ -273,16 +277,27 @@ export const sqlInjectionProbe: ActiveProbe = {
         const response = await probeRequest(context, requestUrl, { followRedirects: false });
         context.report('sql-injection');
         if (!response) continue;
-        const requiredDelay = Math.max(2500, baseline.durationMs + 1800);
+        const requiredDelay = requiredDelayMs(baseline.durationMs);
         if (response.durationMs < requiredDelay) continue;
+
+        const confirmBaseline = await probeRequest(context, target.url, { followRedirects: false });
+        context.report('sql-injection');
+        if (!confirmBaseline) continue;
+        const confirmResponse = await probeRequest(context, requestUrl, { followRedirects: false });
+        context.report('sql-injection');
+        if (!confirmResponse) continue;
+        const confirmRequiredDelay = requiredDelayMs(Math.max(baseline.durationMs, confirmBaseline.durationMs));
+        if (response.durationMs < confirmRequiredDelay || confirmResponse.durationMs < confirmRequiredDelay) continue;
+
         findings.push(sqlFinding(
+          target.url,
           requestUrl,
           target.parameter,
           `Time-based SQL injection in parameter "${target.parameter}" (${payload.database})`,
-          `The non-destructive ${payload.database} delay payload for ${target.parameter} took ${response.durationMs} ms, compared with the ${baseline.durationMs} ms baseline. The database-controlled three-second delay indicates that the input is evaluated as SQL.`,
+          `The non-destructive ${payload.database} delay payload for ${target.parameter} took ${response.durationMs} ms and ${confirmResponse.durationMs} ms across two baseline-confirmed probes, compared with ${baseline.durationMs} ms and ${confirmBaseline.durationMs} ms baselines. The repeated database-controlled delay indicates that the input is evaluated as SQL.`,
           'medium',
-          response,
-          `database=${payload.database} requested_delay_seconds=3 baseline_ms=${baseline.durationMs} observed_ms=${response.durationMs} threshold_ms=${requiredDelay}`,
+          confirmResponse,
+          `database=${payload.database} requested_delay_seconds=3 baseline_ms=${baseline.durationMs},${confirmBaseline.durationMs} observed_ms=${response.durationMs},${confirmResponse.durationMs} threshold_ms=${confirmRequiredDelay}`,
           `parameter:${target.parameter}|time:${payload.database}`,
         ));
         break;

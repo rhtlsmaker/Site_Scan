@@ -136,7 +136,8 @@ function contentType(response: ActiveResponse): string {
 }
 
 function isHtml(response: ActiveResponse): boolean {
-  return /text\/html|application\/xhtml\+xml/.test(contentType(response)) || /^\s*<!doctype html|^\s*<html\b/i.test(response.body);
+  return /text\/html|application\/xhtml\+xml/.test(contentType(response))
+    || /^\s*(?:<!doctype html|<html\b|<head\b|<body\b|<script\b|<div\b)/i.test(response.body);
 }
 
 function isSqlDump(body: string): boolean {
@@ -246,7 +247,7 @@ function configSignature(entry: SensitivePathEntry, response: ActiveResponse): S
     }
     return null;
   }
-  if (path === 'application.properties' && /^\s*[A-Za-z_][\w.-]*\s*[:=]\s*[^\r\n<]+/m.test(body)) {
+  if (path === 'application.properties' && !isHtml(response) && /^\s*[A-Za-z_][\w.-]*\s*[:=]\s*[^\r\n<]+/m.test(body)) {
     return { label: 'Properties configuration', evidence: 'Response contains Java-style application property assignments; values omitted.' };
   }
   if ((path === 'config.xml' || path === 'web.config') && /(?:<\?xml\b|<configuration\b|<appSettings\b|<connectionStrings\b)/i.test(body)) {
@@ -450,10 +451,10 @@ function metadataSignature(entry: SensitivePathEntry, response: ActiveResponse):
   if (entry.path === 'WEB-INF/web.xml' && /<web-app\b/i.test(body)) {
     return { label: 'Java web deployment descriptor', evidence: 'Response contains a Java web-app deployment descriptor.' };
   }
-  if (entry.path === 'WEB-INF/classes/application.properties' && /^\s*[A-Za-z_][\w.-]*\s*[:=]\s*[^\r\n<]+/m.test(body)) {
+  if (entry.path === 'WEB-INF/classes/application.properties' && !isHtml(response) && /^\s*[A-Za-z_][\w.-]*\s*[:=]\s*[^\r\n<]+/m.test(body)) {
     return { label: 'Java application properties', evidence: 'Response contains packaged Java application properties; values omitted.' };
   }
-  if (entry.path === '.npmrc' && /(?:^|\n)\s*(?:registry\s*=|\/\/[^\s/:]+\/[^\s:]+:_authToken\s*=|_auth\s*=|email\s*=)/i.test(body)) {
+  if (entry.path === '.npmrc' && !isHtml(response) && /(?:^|\n)\s*(?:registry\s*=|\/\/[^\s/:]+\/[^\s:]+:_authToken\s*=|_auth\s*=|email\s*=)/i.test(body)) {
     return { label: 'npm registry configuration', evidence: 'Response contains npm registry or authentication settings; values omitted.' };
   }
   if (entry.path === '.docker/config.json' && isRecord(parsed) && ('auths' in parsed || 'credsStore' in parsed || 'credHelpers' in parsed)) {

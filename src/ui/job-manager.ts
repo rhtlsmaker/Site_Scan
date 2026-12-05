@@ -5,7 +5,7 @@ import type {
   ActiveJobInfo, ResumeScanRequest, ScanDetailResponse, ScanListResponse, ScanProgressEvent, ScanResult,
   ScanStatus, StartScanRequest,
 } from '../types/index.js';
-import { renderHtmlReport, renderJsonReport, renderMarkdownReport } from '../reporter/index.js';
+import { renderHtmlReport, renderJsonReport, renderMarkdownReport, renderSarifReport, renderCsvFindings } from '../reporter/index.js';
 import type { CrawlLimits, OutputConfig, ScanConfig } from '../types/index.js';
 import { DEFAULT_CRAWL_LIMITS, DEFAULT_RECON_CONFIG } from '../types/index.js';
 
@@ -168,11 +168,13 @@ export class ScanJobManager {
     }
   }
 
-  renderReport(scanId: string, format: 'json' | 'md' | 'html'): string | undefined {
+  renderReport(scanId: string, format: 'json' | 'md' | 'html' | 'sarif' | 'csv'): string | undefined {
     const detail = this.getScanDetail(scanId);
     if (!detail) return undefined;
     if (format === 'json') return renderJsonReport(detail.result);
     if (format === 'md') return renderMarkdownReport(detail.result);
+    if (format === 'sarif') return renderSarifReport(detail.result);
+    if (format === 'csv') return renderCsvFindings(detail.result);
     return renderHtmlReport(detail.result);
   }
 

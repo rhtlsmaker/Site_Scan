@@ -2,6 +2,7 @@ import * as React from 'react';
 import { useEffect, useState } from 'react';
 import type { ScanResult, Severity } from '../../../src/types/index.js';
 import type { ScanDetailResponse } from '../../../src/types/ui.js';
+import { gradeFindings } from '../../../src/reporter/grade.js';
 import { fetchScanDetail, getReportDownloadUrl } from '../api/client.js';
 
 export type ExplorerTab = 'Pages' | 'Findings' | 'Broken Links' | 'Endpoints' | 'Content' | 'Technologies';
@@ -144,6 +145,7 @@ export function ExplorerView({ scanId, initialDetail, initialTab = 'Pages' }: Ex
 
   const result = detail?.result;
   const summary = result?.summary;
+  const securityGrade = result ? gradeFindings(result.findings) : '—';
   let content = null;
   if (result) {
     switch (selectedTab) {
@@ -163,6 +165,8 @@ export function ExplorerView({ scanId, initialDetail, initialTab = 'Pages' }: Ex
         {result && <div className="download-actions">
           <a className="button button-secondary" href={getReportDownloadUrl(result.session.scanId, 'json')}>JSON <span aria-hidden="true">↓</span></a>
           <a className="button button-secondary" href={getReportDownloadUrl(result.session.scanId, 'md')}>Markdown <span aria-hidden="true">↓</span></a>
+          <a className="button button-secondary" href={getReportDownloadUrl(result.session.scanId, 'sarif')}>SARIF <span aria-hidden="true">↓</span></a>
+          <a className="button button-secondary" href={getReportDownloadUrl(result.session.scanId, 'csv')}>CSV <span aria-hidden="true">↓</span></a>
           <a className="button button-primary" href={getReportDownloadUrl(result.session.scanId, 'html')}>HTML 리포트 <span aria-hidden="true">↓</span></a>
         </div>}
       </div>
@@ -172,6 +176,7 @@ export function ExplorerView({ scanId, initialDetail, initialTab = 'Pages' }: Ex
           <article className="kpi-card"><span className="kpi-icon kpi-blue">▤</span><span className="kpi-label">총 페이지</span><strong>{summary?.totalPages ?? result.pages.length}</strong><small>수집 완료</small></article>
           <article className="kpi-card"><span className="kpi-icon kpi-green">✓</span><span className="kpi-label">정상 / 오류</span><strong>{summary?.okPages ?? 0}<span className="kpi-divider">/</span><em>{summary?.errorPages ?? 0}</em></strong><small>HTTP 응답</small></article>
           <article className="kpi-card"><span className="kpi-icon kpi-orange">⚑</span><span className="kpi-label">보안·품질 이슈</span><strong>{result.findings.length}</strong><small>{severities.map((severity) => `${severity.slice(0, 1)} ${summary?.findingsBySeverity[severity] ?? 0}`).join(' · ')}</small></article>
+          <article className="kpi-card"><span className="kpi-icon kpi-green">◎</span><span className="kpi-label">보안 등급</span><strong>{securityGrade}</strong><small>심각도 가중 점수</small></article>
           <article className="kpi-card"><span className="kpi-icon kpi-red">↗</span><span className="kpi-label">깨진 링크</span><strong>{summary?.brokenLinksCount ?? result.brokenLinks.length}</strong><small>접속 불가 대상</small></article>
           <article className="kpi-card"><span className="kpi-icon kpi-purple">⌘</span><span className="kpi-label">JS 엔드포인트</span><strong>{summary?.uniqueEndpointsCount ?? result.endpoints.length}</strong><small>고유 API 경로</small></article>
           <article className="kpi-card"><span className="kpi-icon kpi-teal">◷</span><span className="kpi-label">평균 응답시간</span><strong>{formatDuration(summary?.avgDurationMs ?? 0)}</strong><small>페이지당 평균</small></article>

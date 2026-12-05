@@ -71,15 +71,62 @@ function cookieMatches(cookie: CookieRecord, url: URL): boolean {
     && cookie.expiresAt > Date.now();
 }
 
-function decodeResponseBody(buffer: Uint8Array, contentType: string, maxBodyBytes: number): { body: string; truncated: boolean } {
-  const truncated = buffer.byteLength > maxBodyBytes;
-  const bounded = truncated ? buffer.slice(0, maxBodyBytes) : buffer;
+function decodeResponseBody(
+  buffer: Uint8Array,
+  contentType: string,
+  maxBodyBytes: number,
+  alreadyTruncated = false,
+): { body: string; truncated: boolean } {
+  const truncated = alreadyTruncated || buffer.byteLength > maxBodyBytes;
+  const bounded = buffer.byteLength > maxBodyBytes ? buffer.subarray(0, maxBodyBytes) : buffer;
   const charset = /charset\s*=\s*["']?([a-zA-Z0-9_-]+)/i.exec(contentType)?.[1] ?? 'utf-8';
   try {
     return { body: new TextDecoder(charset).decode(bounded), truncated };
   } catch {
     return { body: new TextDecoder('utf-8').decode(bounded), truncated };
   }
+}
+
+async function readBoundedFetchBody(
+  response: Response,
+  maxBodyBytes: number,
+): Promise<{ buffer: Uint8Array; truncated: boolean }> {
+  if (!response.body) {
+    return { buffer: new Uint8Array(0), truncated: false };
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let truncated = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      const remaining = maxBodyBytes - total;
+      if (value.byteLength <= remaining) {
+        chunks.push(value);
+        total += value.byteLength;
+      } else {
+        if (remaining > 0) {
+          chunks.push(value.subarray(0, remaining));
+          total += remaining;
+        }
+        truncated = true;
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const buffer = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    buffer.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { buffer, truncated };
 }
 
 /** Fetch rejects TRACE as an unsafe method, so this narrow transport handles the echo probe. */
@@ -91,13 +138,33 @@ function rawTraceRequest(
 ): Promise<ActiveResponse> {
   return new Promise((resolve, reject) => {
     const startedAt = Date.now();
+    let settled = false;
     const transport = url.protocol === 'https:' ? httpsRequest : httpRequest;
+
+    const fail = (error: Error): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(wallTimer);
+      reject(error);
+    };
+
+    const wallTimer = setTimeout(() => {
+      const error = new Error(`Request timed out after ${options.timeoutMs} ms: ${url.toString()}`);
+      error.name = 'TimeoutError';
+      fail(error);
+      request.destroy(error);
+    }, options.timeoutMs);
+
     const request = transport(url, { method: 'TRACE', headers, signal: options.signal }, (response) => {
       const chunks: Buffer[] = [];
-      response.on('data', (chunk: Buffer | string) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
-      response.on('error', reject);
-      response.on('end', () => {
-        const buffer = Buffer.concat(chunks);
+      let totalBytes = 0;
+      let truncated = false;
+
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(wallTimer);
+        const buffer = Buffer.concat(chunks, totalBytes);
         const responseHeaders: Record<string, string> = {};
         for (const [key, value] of Object.entries(response.headers)) {
           if (value !== undefined && key.toLowerCase() !== 'set-cookie') {
@@ -105,7 +172,7 @@ function rawTraceRequest(
           }
         }
         const setCookie = response.headers['set-cookie'] ?? [];
-        const decoded = decodeResponseBody(buffer, responseHeaders['content-type'] ?? '', options.maxBodyBytes);
+        const decoded = decodeResponseBody(buffer, responseHeaders['content-type'] ?? '', options.maxBodyBytes, truncated);
         resolve({
           url: url.toString(),
           status: response.statusCode ?? 0,
@@ -117,12 +184,33 @@ function rawTraceRequest(
           redirectChain: [],
           truncated: decoded.truncated,
         });
+      };
+
+      response.on('data', (chunk: Buffer | string) => {
+        if (settled) return;
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        const remaining = options.maxBodyBytes - totalBytes;
+        if (buf.byteLength <= remaining) {
+          chunks.push(buf);
+          totalBytes += buf.byteLength;
+        } else {
+          if (remaining > 0) {
+            chunks.push(buf.subarray(0, remaining));
+            totalBytes += remaining;
+          }
+          truncated = true;
+          finish();
+          response.destroy();
+        }
       });
+      response.on('error', (err) => fail(err instanceof Error ? err : new Error(String(err))));
+      response.on('end', finish);
     });
-    request.on('error', reject);
+    request.on('error', (err) => fail(err instanceof Error ? err : new Error(String(err))));
     request.setTimeout(options.timeoutMs, () => {
       const error = new Error(`Request timed out after ${options.timeoutMs} ms: ${url.toString()}`);
       error.name = 'TimeoutError';
+      fail(error);
       request.destroy(error);
     });
     request.end(body);
@@ -212,7 +300,12 @@ export class ActiveHttpClient {
         return response;
       }
       if (redirects === 5) throw new ScopeViolationError(`Redirect limit exceeded for ${rawUrl}`);
-      const location = new URL(response.headers.location, current).toString();
+      let location: string;
+      try {
+        location = new URL(response.headers.location, current).toString();
+      } catch {
+        throw new ScopeViolationError(`Malformed redirect Location for ${rawUrl}: ${response.headers.location}`);
+      }
       current = await this.scope.assertResolvable(location);
       redirectChain.push(current.toString());
       if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === 'POST')) {
@@ -223,24 +316,41 @@ export class ActiveHttpClient {
     throw new ScopeViolationError(`Redirect limit exceeded for ${rawUrl}`);
   }
 
+  async runWithBudget<T>(rawUrl: string, task: (scopedUrl: URL) => Promise<T>): Promise<T> {
+    const scopedUrl = await this.scope.assertResolvable(rawUrl);
+    await this.acquire();
+    try {
+      await this.reserveSlot(scopedUrl);
+      return await task(scopedUrl);
+    } finally {
+      this.release();
+    }
+  }
+
+  private async reserveSlot(url: URL): Promise<void> {
+    if (this.options.signal?.aborted) throw abortError();
+    if (this.used >= this.options.maxRequests) {
+      throw new RequestBudgetExceededError(`Active scan request budget exhausted (${this.options.maxRequests}).`);
+    }
+    this.used += 1;
+    const hostKey = url.hostname.toLowerCase();
+    const now = Date.now();
+    const previous = this.lastRequestAt.get(hostKey) ?? 0;
+    const scheduledAt = Math.max(now, previous + this.options.rateLimitMs);
+    // Reserve the slot before awaiting so concurrent callers cannot select the same slot.
+    this.lastRequestAt.set(hostKey, scheduledAt);
+    try {
+      await wait(scheduledAt - now, this.options.signal);
+    } catch (error) {
+      this.used = Math.max(0, this.used - 1);
+      throw error;
+    }
+  }
+
   private async singleRequest(url: URL, method: string, headers: Record<string, string>, body?: string): Promise<ActiveResponse> {
     await this.acquire();
     try {
-      if (this.options.signal?.aborted) throw abortError();
-      if (this.used >= this.options.maxRequests) {
-        throw new RequestBudgetExceededError(`Active scan request budget exhausted (${this.options.maxRequests}).`);
-      }
-      const hostKey = url.hostname.toLowerCase();
-      const now = Date.now();
-      const previous = this.lastRequestAt.get(hostKey) ?? 0;
-      const scheduledAt = Math.max(now, previous + this.options.rateLimitMs);
-      // Reserve the slot before awaiting so concurrent callers cannot select the same slot.
-      this.lastRequestAt.set(hostKey, scheduledAt);
-      await wait(scheduledAt - now, this.options.signal);
-      if (this.used >= this.options.maxRequests) {
-        throw new RequestBudgetExceededError(`Active scan request budget exhausted (${this.options.maxRequests}).`);
-      }
-      this.used += 1;
+      await this.reserveSlot(url);
 
       const requestHeaders: Record<string, string> = {
         'user-agent': 'SiteScan-Active/1.0',
@@ -281,27 +391,19 @@ export class ActiveHttpClient {
         response.headers.forEach((value, key) => {
           if (key.toLowerCase() !== 'set-cookie') responseHeaders[key.toLowerCase()] = value;
         });
-        const buffer = new Uint8Array(await response.arrayBuffer());
-        const truncated = buffer.byteLength > this.options.maxBodyBytes;
-        const bounded = truncated ? buffer.slice(0, this.options.maxBodyBytes) : buffer;
+        const { buffer, truncated } = await readBoundedFetchBody(response, this.options.maxBodyBytes);
         const contentType = response.headers.get('content-type') ?? '';
-        const charset = /charset\s*=\s*["']?([a-zA-Z0-9_-]+)/i.exec(contentType)?.[1] ?? 'utf-8';
-        let decoded: string;
-        try {
-          decoded = new TextDecoder(charset).decode(bounded);
-        } catch {
-          decoded = new TextDecoder('utf-8').decode(bounded);
-        }
+        const decoded = decodeResponseBody(buffer, contentType, this.options.maxBodyBytes, truncated);
         return {
           url: url.toString(),
           status: response.status,
           statusText: response.statusText,
           headers: responseHeaders,
           setCookie,
-          body: decoded,
+          body: decoded.body,
           durationMs: Date.now() - startedAt,
           redirectChain: [],
-          truncated,
+          truncated: decoded.truncated,
         };
       } catch (error) {
         if (timedOut) {
@@ -321,12 +423,29 @@ export class ActiveHttpClient {
   }
 
   private async acquire(): Promise<void> {
+    if (this.options.signal?.aborted) throw abortError();
     if (this.active < this.options.concurrency) {
       this.active += 1;
       return;
     }
-    await new Promise<void>((resolve) => this.waiters.push(resolve));
+    await new Promise<void>((resolve, reject) => {
+      const waiter = (): void => {
+        this.options.signal?.removeEventListener('abort', onAbort);
+        resolve();
+      };
+      const onAbort = (): void => {
+        const index = this.waiters.indexOf(waiter);
+        if (index !== -1) this.waiters.splice(index, 1);
+        reject(abortError());
+      };
+      this.waiters.push(waiter);
+      this.options.signal?.addEventListener('abort', onAbort, { once: true });
+    });
     this.active += 1;
+    if (this.options.signal?.aborted) {
+      this.release();
+      throw abortError();
+    }
   }
 
   private release(): void {

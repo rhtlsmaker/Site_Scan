@@ -1,6 +1,10 @@
 import type {
   ActiveJobInfo,
   ApiErrorResponse,
+  AttackDetailResponse,
+  AttackJobInfo,
+  AttackProgressEvent,
+  AttackStartRequest,
   ResumeScanRequest,
   ScanDetailResponse,
   ScanListResponse,
@@ -99,9 +103,54 @@ export function openScanEvents(
 
 export function getReportDownloadUrl(
   scanId: string,
-  format: 'json' | 'md' | 'html',
+  format: 'json' | 'md' | 'html' | 'sarif' | 'csv',
 ): string {
   return `/api/scans/${encodeURIComponent(scanId)}/report?format=${format}`;
+}
+
+export function startAttack(req: AttackStartRequest): Promise<AttackJobInfo> {
+  return requestJson<AttackJobInfo>('/api/attacks', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  });
+}
+
+export function fetchAttackDetail(attackId: string): Promise<AttackDetailResponse> {
+  return requestJson<AttackDetailResponse>(`/api/attacks/${encodeURIComponent(attackId)}`);
+}
+
+export function fetchAttacks(): Promise<{ attacks: AttackJobInfo[] }> {
+  return requestJson<{ attacks: AttackJobInfo[] }>('/api/attacks');
+}
+
+export async function cancelAttack(attackId: string): Promise<void> {
+  await requestJson<AttackJobInfo>(`/api/attacks/${encodeURIComponent(attackId)}/cancel`, {
+    method: 'POST',
+  });
+}
+
+export function openAttackEvents(
+  attackId: string,
+  onEvent: (event: AttackProgressEvent) => void,
+  onError?: () => void,
+): () => void {
+  const source = new EventSource(`/api/attacks/${encodeURIComponent(attackId)}/events`);
+  source.onmessage = (message) => {
+    try {
+      onEvent(JSON.parse(message.data) as AttackProgressEvent);
+    } catch {
+      onError?.();
+    }
+  };
+  source.onerror = () => onError?.();
+  return () => source.close();
+}
+
+export function getAttackReportDownloadUrl(
+  attackId: string,
+  format: 'json' | 'md' | 'html',
+): string {
+  return `/api/attacks/${encodeURIComponent(attackId)}/report?format=${format}`;
 }
 
 export function fetchMonitors(): Promise<MonitorListResponse> {
