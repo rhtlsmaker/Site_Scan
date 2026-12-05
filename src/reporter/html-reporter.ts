@@ -231,7 +231,7 @@ export function renderHtmlReport(result: ScanResult): string {
     const endpoints = script.endpoints.slice(0, 50).map((endpoint) => `<li><code>${text(endpoint.endpoint)}</code> <span class="muted">${text(endpoint.kind)}</span></li>`).join('');
     const secrets = script.secretCandidates.map((secret) => `<li><code>${text(secret.redactedMatch)}</code> <span class="muted">${text(secret.type)}</span></li>`).join('');
     const sinks = (script.dangerousSinks ?? []).map((sink) => `<li><code>${text(sink.type)}</code> <span class="muted">${text(sink.occurrences)}회</span></li>`).join('');
-    return `<details class="raw-details"><summary>${link(script.sourceUrl)} <span class="status">${text(script.inline ? '인라인' : '외부')}</span> · ${textOrDash(script.sizeBytes)} bytes</summary><h4>스크립트 미리보기</h4><pre>${text(script.preview ?? '')}${script.previewTruncated ? '\n… (preview truncated)' : ''}</pre>${endpoints ? `<h4>엔드포인트</h4><ul>${endpoints}</ul>` : ''}${secrets ? `<h4>시크릿 후보 (마스킹)</h4><ul>${secrets}</ul>` : ''}${sinks ? `<h4>위험 sink</h4><ul>${sinks}</ul>` : ''}</details>`;
+    return `<details class="raw-details"><summary>${link(script.sourceUrl)} <span class="status">${text(script.inline ? '인라인' : '외부')}</span> · ${textOrDash(script.sizeBytes)} bytes</summary><h4>스크립트 원문</h4><pre>${text(script.sourceCode ?? script.preview ?? '')}${!script.sourceCode && script.previewTruncated ? '\n… (preview truncated)' : ''}</pre>${endpoints ? `<h4>엔드포인트</h4><ul>${endpoints}</ul>` : ''}${secrets ? `<h4>시크릿 후보 (마스킹)</h4><ul>${secrets}</ul>` : ''}${sinks ? `<h4>위험 sink</h4><ul>${sinks}</ul>` : ''}</details>`;
   }).join('\n');
 
   const rawPages = pages.filter((page) => page.bodyPreview !== undefined || page.responseHeaders !== undefined);
@@ -242,7 +242,7 @@ export function renderHtmlReport(result: ScanResult): string {
         const headerTable = headers.length === 0
           ? '<p class="empty">저장된 헤더가 없습니다.</p>'
           : renderTable(['헤더', '값'], headers.map(([name, value]) => ({ cells: [text(name), text(value)] })));
-        return `<details class="raw-details"><summary>${link(page.finalUrl || page.url)} <span class="status">${text(page.statusCode)}</span> · ${text(page.bodyBytes)} bytes${page.bodyPreviewTruncated ? ' · preview truncated' : ''}</summary><h4>응답 헤더</h4>${headerTable}<h4>본문 미리보기</h4><pre>${text(page.bodyPreview ?? '')}</pre></details>`;
+        return `<details class="raw-details"><summary>${link(page.finalUrl || page.url)} <span class="status">${text(page.statusCode)}</span> · ${text(page.bodyBytes)} bytes${page.bodyPreviewTruncated && page.rawBody === undefined ? ' · preview truncated' : ''}</summary><h4>응답 헤더</h4>${headerTable}<h4>본문</h4><pre>${text(page.rawBody ?? page.bodyPreview ?? '')}</pre></details>`;
       }).join('\n');
 
   const brokenLinksTable =

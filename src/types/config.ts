@@ -40,6 +40,10 @@ export interface ReconConfig {
   extractContent: boolean;
   /** Check external links with HEAD/GET status without crawling beyond them */
   checkExternalLinks: boolean;
+  /** Include sibling/parent subdomains of the seed host in crawl and script/endpoint discovery */
+  includeSubdomains: boolean;
+  /** Store full fetched response bodies and script source in SQLite (bounded by maxBodyBytes) */
+  captureRawData: boolean;
 }
 
 export interface OutputConfig {
@@ -95,6 +99,8 @@ export const DEFAULT_RECON_CONFIG: ReconConfig = {
   fingerprintTechnologies: true,
   extractContent: true,
   checkExternalLinks: false,
+  includeSubdomains: false,
+  captureRawData: true,
 };
 
 export interface RedirectHop {

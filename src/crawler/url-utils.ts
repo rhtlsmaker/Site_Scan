@@ -184,6 +184,24 @@ function parseIPv6(ip: string): number[] | null {
 }
 
 /**
+ * Best-effort registrable-domain helper for optional subdomain-inclusive crawling.
+ * It intentionally uses a small common suffix list rather than claiming full PSL coverage.
+ */
+export function registrableDomain(hostname: string): string {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  if (host === '' || net.isIP(host) !== 0 || host === 'localhost') return host;
+  const parts = host.split('.').filter(Boolean);
+  if (parts.length <= 2) return host;
+  const multiPartSuffixes = new Set([
+    'co.kr', 'or.kr', 'go.kr', 'ac.kr', 'ne.kr', 're.kr',
+    'com.au', 'co.jp', 'co.uk', 'com.cn', 'com.br', 'co.in',
+    'com.tw', 'com.hk', 'co.nz', 'co.za', 'com.sg', 'com.tr',
+  ]);
+  const suffix = parts.slice(-2).join('.');
+  return (multiPartSuffixes.has(suffix) ? parts.slice(-3) : parts.slice(-2)).join('.');
+}
+
+/**
  * Return whether `url`'s hostname is contained in `allowedHosts`.
  * Each allowed entry may be a bare hostname, `host:port`, or an absolute URL.
  */
@@ -206,7 +224,12 @@ export function isHostAllowed(url: URL, allowedHosts: string[]): boolean {
         candidate = candidate.slice(0, colon);
       }
     }
-    return candidate.replace(/\.$/, '') === host;
+    candidate = candidate.replace(/\.$/, '');
+    if (candidate.startsWith('*.')) {
+      const base = candidate.slice(2);
+      return host === base || host.endsWith(`.${base}`);
+    }
+    return candidate === host;
   });
 }
 

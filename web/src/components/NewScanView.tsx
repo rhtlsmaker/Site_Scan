@@ -15,6 +15,7 @@ interface NewScanViewProps {
 
 const initialForm = {
   targetUrl: '',
+  allowedHosts: '',
   allowPrivateHosts: false,
   maxDepth: 3,
   maxPages: 100,
@@ -31,20 +32,24 @@ const initialForm = {
   analyzeQuality: true,
   fingerprintTechnologies: true,
   extractContent: true,
+  includeSubdomains: false,
+  captureRawData: true,
   archiveDir: '',
 };
 
 function Toggle({
   checked,
   label,
+  hint,
   onChange,
 }: {
   checked: boolean;
   label: string;
+  hint?: string;
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="toggle-row">
+    <label className="toggle-row" title={hint}>
       <span>{label}</span>
       <input type="checkbox" checked={checked} onChange={(event) => onChange(event.currentTarget.checked)} />
     </label>
@@ -82,6 +87,9 @@ export function NewScanView({
     const request: StartScanRequest = {
       targetUrl: form.targetUrl.trim(),
       allowPrivateHosts: form.allowPrivateHosts,
+      ...(form.allowedHosts.trim()
+        ? { allowedHosts: form.allowedHosts.split(',').map((host) => host.trim()).filter(Boolean) }
+        : {}),
       limits: {
         maxDepth: form.maxDepth,
         maxPages: form.maxPages,
@@ -100,6 +108,8 @@ export function NewScanView({
         analyzeQuality: form.analyzeQuality,
         fingerprintTechnologies: form.fingerprintTechnologies,
         extractContent: form.extractContent,
+        includeSubdomains: form.includeSubdomains,
+        captureRawData: form.captureRawData,
       },
       ...(form.archiveDir.trim() ? { archiveDir: form.archiveDir.trim() } : {}),
     };
@@ -162,6 +172,9 @@ export function NewScanView({
           />
         </div>
         <div className="field-grid">
+          <label className="field-label">추가 허용 호스트 <span className="optional-label">선택</span>
+            <input type="text" placeholder="news.naver.com, blog.naver.com" value={form.allowedHosts} onChange={(event) => update('allowedHosts', event.currentTarget.value)} />
+          </label>
           <label className="field-label">최대 탐색 깊이 (Depth)
             <input type="number" min="0" max="20" value={form.maxDepth} onChange={(event) => update('maxDepth', Number(event.currentTarget.value))} />
           </label>
@@ -199,6 +212,8 @@ export function NewScanView({
             <Toggle checked={form.analyzeQuality} label="품질 · SEO · 리다이렉트 점검" onChange={(value) => update('analyzeQuality', value)} />
             <Toggle checked={form.fingerprintTechnologies} label="기술 스택 핑거프린트" onChange={(value) => update('fingerprintTechnologies', value)} />
             <Toggle checked={form.extractContent} label="페이지 본문·Markdown 추출" onChange={(value) => update('extractContent', value)} />
+            <Toggle checked={form.includeSubdomains} label="서브도메인 포함 크롤링" hint="예: www.naver.com → *.naver.com" onChange={(value) => update('includeSubdomains', value)} />
+            <Toggle checked={form.captureRawData} label="원본 본문·스크립트 코드 저장" hint="응답 본문과 스크립트 원문을 SQLite에 저장" onChange={(value) => update('captureRawData', value)} />
           </div>
         </div>
         <div className="form-footer">

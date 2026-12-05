@@ -1,4 +1,4 @@
-export { normalizeUrl, isPrivateHost, isHostAllowed, extractPathKey } from './url-utils.js';
+export { normalizeUrl, isPrivateHost, isHostAllowed, extractPathKey, registrableDomain } from './url-utils.js';
 export { parseRobotsTxt, isAllowedByRobots, parseSitemapXml } from './robots.js';
 export type { RobotsResult } from './robots.js';
 export { HostRateLimiter } from './rate-limiter.js';

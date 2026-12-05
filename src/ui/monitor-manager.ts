@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import * as cheerio from 'cheerio';
 import { createHttpFetcher } from '../crawler/index.js';
@@ -23,6 +23,19 @@ interface InFlightCheck {
   controller: AbortController;
   promise: Promise<MonitorCheckRecord>;
 }
+
+function envInteger(name: string, fallback: number, minimum: number): number {
+  const parsed = Number(process.env[name]);
+  return Number.isSafeInteger(parsed) && parsed >= minimum ? parsed : fallback;
+}
+
+// Headless screenshot capture is the most expensive part of monitoring. Default to a
+// five-minute refresh with one browser at a time; operators can tune or disable it.
+const SCREENSHOT_INTERVAL_MS = envInteger('SITE_SCAN_SCREENSHOT_INTERVAL_MS', 300_000, 30_000);
+const SCREENSHOT_INITIAL_DELAY_MS = envInteger('SITE_SCAN_SCREENSHOT_INITIAL_DELAY_MS', 30_000, 5_000);
+const SCREENSHOT_CONCURRENCY = envInteger('SITE_SCAN_SCREENSHOT_CONCURRENCY', 1, 1);
+const MONITOR_CONCURRENCY = envInteger('SITE_SCAN_MONITOR_CONCURRENCY', 4, 1);
+const SCREENSHOTS_DISABLED = process.env.SITE_SCAN_DISABLE_SCREENSHOTS === '1';
 
 function emptyCounts(): MonitorStatusCounts {
   return { s2xx: 0, s3xx: 0, s4xx: 0, s5xx: 0, err: 0 };
@@ -139,6 +152,9 @@ export class SiteMonitorManager {
   private readonly inFlightShots = new Map<string, { controller: AbortController; promise: Promise<void> }>();
   private readonly shotQueue: Array<{ targetId: string; url: string }> = [];
   private readonly lastShotAttemptAt = new Map<string, number>();
+  private readonly lastSnapshotHash = new Map<string, string>();
+  private activeChecks = 0;
+  private readonly checkWaiters: Array<() => void> = [];
   private readonly removing = new Set<string>();
   private readonly listeners = new Set<(event: MonitorEvent) => void>();
   private closed = false;
@@ -366,11 +382,25 @@ export class SiteMonitorManager {
     if (!target) return Promise.reject(new JobError('NOT_FOUND', `Monitor ${id} was not found`));
 
     const controller = new AbortController();
-    const promise = this.performCheck(target, controller).finally(() => {
+    const promise = this.withCheckSlot(() => this.performCheck(target, controller)).finally(() => {
       if (this.inFlight.get(id)?.promise === promise) this.inFlight.delete(id);
     });
     this.inFlight.set(id, { controller, promise });
     return promise;
+  }
+
+  private async withCheckSlot<T>(task: () => Promise<T>): Promise<T> {
+    if (this.activeChecks >= MONITOR_CONCURRENCY) {
+      await new Promise<void>((resolve) => this.checkWaiters.push(resolve));
+      if (this.closed) throw new JobError('CONFLICT', 'Monitor manager is closed');
+    }
+    this.activeChecks += 1;
+    try {
+      return await task();
+    } finally {
+      this.activeChecks = Math.max(0, this.activeChecks - 1);
+      this.checkWaiters.shift()?.();
+    }
   }
 
   async checkAll(): Promise<MonitorListResponse> {
@@ -464,6 +494,8 @@ export class SiteMonitorManager {
     if (this.closed) return;
     this.closed = true;
     this.shotQueue.length = 0;
+    for (const wake of this.checkWaiters) wake();
+    this.checkWaiters.length = 0;
     for (const id of this.timers.keys()) this.stopTimer(id);
     const checks = [...this.inFlight.values()];
     for (const check of checks) check.controller.abort();
@@ -550,21 +582,27 @@ export class SiteMonitorManager {
     };
 
     this.store.saveCheck(check);
-    if (html && body) this.store.saveSnapshot(target.id, injectBaseHref(body, check.finalUrl), checkedAt);
+    if (html && body) {
+      const hash = createHash('sha256').update(body).digest('hex');
+      if (this.lastSnapshotHash.get(target.id) !== hash) {
+        this.lastSnapshotHash.set(target.id, hash);
+        this.store.saveSnapshot(target.id, injectBaseHref(body, check.finalUrl), checkedAt);
+      }
+    }
     this.broadcast({ type: 'check', timestamp: checkedAt, targetId: target.id, check });
     if (check.healthy && html) this.scheduleScreenshot(target, check.finalUrl);
     return check;
   }
 
   private scheduleScreenshot(target: MonitorTarget, url: string): void {
-    if (this.closed || this.removing.has(target.id)) return;
+    if (SCREENSHOTS_DISABLED || this.closed || this.removing.has(target.id)) return;
     if (process.env.VITEST === 'true' && process.env.SITE_SCAN_ENABLE_SCREENSHOT_IN_TEST !== '1') return;
     if (this.inFlightShots.has(target.id)) return;
     if (this.shotQueue.some((item) => item.targetId === target.id)) return;
     const now = Date.now();
     const lastAttempt = this.lastShotAttemptAt.get(target.id) ?? 0;
     const hasSaved = this.store.getScreenshotUpdatedAt(target.id) !== undefined;
-    const minIntervalMs = hasSaved ? 60_000 : 15_000;
+    const minIntervalMs = hasSaved ? SCREENSHOT_INTERVAL_MS : SCREENSHOT_INITIAL_DELAY_MS;
     if (now - lastAttempt < minIntervalMs) return;
 
     this.shotQueue.push({ targetId: target.id, url });
@@ -572,7 +610,7 @@ export class SiteMonitorManager {
   }
 
   private drainScreenshotQueue(): void {
-    while (!this.closed && this.inFlightShots.size < 3 && this.shotQueue.length > 0) {
+    while (!this.closed && this.inFlightShots.size < SCREENSHOT_CONCURRENCY && this.shotQueue.length > 0) {
       const next = this.shotQueue.shift();
       if (!next) break;
       if (this.removing.has(next.targetId) || this.inFlightShots.has(next.targetId)) continue;

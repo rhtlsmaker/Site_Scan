@@ -13,7 +13,7 @@ import type { QueuedUrl } from '../types/models.js';
 import { HttpFetcher } from './http-fetcher.js';
 import { HostRateLimiter } from './rate-limiter.js';
 import { isAllowedByRobots, parseRobotsTxt, parseSitemapXml } from './robots.js';
-import { extractPathKey, isHostAllowed, isPrivateHost, normalizeUrl } from './url-utils.js';
+import { extractPathKey, isHostAllowed, isPrivateHost, normalizeUrl, registrableDomain } from './url-utils.js';
 
 const STANDARD_PATHS = ['/.well-known/security.txt', '/robots.txt', '/sitemap.xml'];
 const MAX_SITEMAP_FILES = 20;
@@ -50,7 +50,13 @@ export class CrawlerEngine implements ICrawler {
     }
 
     const allowedHosts =
-      config.allowedHosts && config.allowedHosts.length > 0 ? config.allowedHosts : [seed.hostname];
+      config.allowedHosts && config.allowedHosts.length > 0 ? [...config.allowedHosts] : [seed.hostname];
+    if (config.recon.includeSubdomains) {
+      const domain = registrableDomain(seed.hostname);
+      if (domain !== '' && !allowedHosts.includes(`*.${domain}`)) {
+        allowedHosts.push(`*.${domain}`);
+      }
+    }
 
     const limiter = new HostRateLimiter(limits.rateLimitMs, limits.concurrency);
 

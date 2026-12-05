@@ -361,7 +361,7 @@ describe('active probe fixture coverage', () => {
       allowPrivateHosts: true,
       probes: ['port-scan'],
       ports: [fixture.port],
-      maxRequests: 10,
+      maxRequests: 50,
       rateLimitMs: 0,
       timeoutMs: 3000,
     });

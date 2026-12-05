@@ -485,13 +485,12 @@ describe('JsAnalyzer — static JS analysis (AC-05)', () => {
     expect(result.secretCandidates[0]?.entropy).toBeGreaterThanOrEqual(3.3);
   });
 
-  it('converts endpoints to info findings and secrets to high findings', () => {
+  it('keeps endpoints as inventory and only converts secrets/sinks to findings', () => {
     const result = analyzer.analyze({ sourceUrl: `${BASE}/static/app.js`, code: JS_FIXTURE });
     const findings = analyzer.toFindings(result);
     const endpointFindings = findings.filter((f) => f.category === 'js-endpoint');
-    expect(endpointFindings).toHaveLength(result.endpoints.length);
-    expect(endpointFindings.every((f) => f.severity === 'info')).toBe(true);
-    expect(endpointFindings.every((f) => f.url === `${BASE}/static/app.js`)).toBe(true);
+    expect(endpointFindings).toHaveLength(0);
+    expect(result.endpoints.length).toBeGreaterThan(0);
     const secretFindings = findings.filter((f) => f.category === 'js-secret');
     expect(secretFindings.length).toBeGreaterThanOrEqual(1);
     expect(secretFindings.every((f) => f.severity === 'high')).toBe(true);

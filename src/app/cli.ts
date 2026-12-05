@@ -21,6 +21,7 @@ interface BaseOptions {
 
 interface CrawlOptions extends BaseOptions {
   allowPrivate?: boolean;
+  allowedHosts?: string;
   maxDepth: string;
   maxPages: string;
   concurrency: string;
@@ -38,6 +39,8 @@ interface CrawlOptions extends BaseOptions {
   quality?: boolean;
   technologies?: boolean;
   content: boolean;
+  includeSubdomains?: boolean;
+  rawData?: boolean;
   reportDir?: string;
   formats: string;
   archiveDir?: string;
@@ -124,6 +127,9 @@ function crawlConfig(url: string, options: CrawlOptions): ScanConfig {
   return {
     targetUrl: url,
     allowPrivateHosts: Boolean(options.allowPrivate),
+    ...(options.allowedHosts
+      ? { allowedHosts: options.allowedHosts.split(',').map((host) => host.trim()).filter(Boolean) }
+      : {}),
     userAgent: 'site-scan/0.1.0',
     limits: {
       maxDepth: integerOption(options.maxDepth, '--max-depth'),
@@ -146,6 +152,8 @@ function crawlConfig(url: string, options: CrawlOptions): ScanConfig {
       analyzeQuality: options.quality !== false,
       fingerprintTechnologies: options.technologies !== false,
       extractContent: options.content,
+      includeSubdomains: Boolean(options.includeSubdomains),
+      captureRawData: options.rawData !== false,
     },
     output: {
       dbPath: options.db,
@@ -175,6 +183,7 @@ export function createCli(
   program
     .command('crawl <url>')
     .option('--allow-private', 'Allow localhost and private-network targets', false)
+    .option('--allowed-hosts <list>', 'Comma-separated additional hostnames to crawl')
     .option('--max-depth <n>', 'Maximum crawl depth', String(DEFAULT_CRAWL_LIMITS.maxDepth))
     .option('--max-pages <n>', 'Maximum pages to fetch', String(DEFAULT_CRAWL_LIMITS.maxPages))
     .option('--concurrency <n>', 'Maximum concurrent requests', String(DEFAULT_CRAWL_LIMITS.concurrency))
@@ -192,6 +201,8 @@ export function createCli(
     .option('--no-quality', 'Disable quality/SEO/redirect checks')
     .option('--no-technologies', 'Disable technology fingerprinting')
     .option('--no-content', 'Disable content extraction')
+    .option('--include-subdomains', 'Include subdomains of the seed registrable domain', false)
+    .option('--no-raw-data', 'Do not store full response bodies or script source')
     .option('--db <path>', 'SQLite database path', 'site-scan.db')
     .option('--report-dir <dir>', 'Report output directory')
     .option('--formats <list>', 'Comma-separated report formats', 'json,md,html')

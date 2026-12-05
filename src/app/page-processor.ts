@@ -14,6 +14,7 @@ import type {
   ScanConfig,
   SecurityFinding,
 } from '../types/index.js';
+import { isHostAllowed, registrableDomain } from '../crawler/url-utils.js';
 
 export const ANALYSIS_ERROR_CODE = 'ANALYSIS_ERROR';
 
@@ -81,6 +82,12 @@ export class PageProcessor {
       .map((host) => host.trim().toLowerCase())
       .filter((host) => host !== '');
     this.allowedHosts = configured.length > 0 ? configured : [new URL(config.targetUrl).hostname];
+    if (config.recon.includeSubdomains) {
+      const domain = registrableDomain(new URL(config.targetUrl).hostname);
+      if (domain !== '' && !this.allowedHosts.includes(`*.${domain}`)) {
+        this.allowedHosts.push(`*.${domain}`);
+      }
+    }
   }
 
   async process(item: QueuedUrl, response: FetchResponse): Promise<ProcessedPage> {
@@ -174,8 +181,9 @@ export class PageProcessor {
       ),
       ...(response.body !== ''
         ? {
-            bodyPreview: response.body.slice(0, 8192),
+            bodyPreview: maskRawText(response.body.slice(0, 8192)),
             bodyPreviewTruncated: response.body.length > 8192,
+            ...(this.config.recon.captureRawData ? { rawBody: maskRawText(response.body) } : {}),
             bodyHash: createHash('sha256').update(response.body).digest('hex'),
           }
         : {}),
@@ -199,22 +207,44 @@ export class PageProcessor {
 
     const internalLinks: string[] = [];
     const seen = new Set<string>();
-    for (const link of analysis.links) {
-      if (!link.isInternal) {
-        continue;
+    const addCandidate = (rawUrl: string): void => {
+      const absolute = resolveHttpUrl(rawUrl, pageUrl);
+      if (absolute === undefined || seen.has(absolute)) return;
+      let parsed: URL;
+      try {
+        parsed = new URL(absolute);
+      } catch {
+        return;
       }
-      const absolute = resolveHttpUrl(link.targetUrl, pageUrl);
-      if (absolute === undefined || seen.has(absolute)) {
-        continue;
-      }
+      if (!isHostAllowed(parsed, this.allowedHosts)) return;
       seen.add(absolute);
       internalLinks.push(absolute);
+    };
+    for (const link of analysis.links) {
+      if (link.isInternal) addCandidate(link.targetUrl);
+    }
+    // Redirect targets are real pages too. Keep every in-scope hop so its headers,
+    // cookies, scripts, and content are analyzed instead of only the final response.
+    for (const hop of response.redirectChain) {
+      try {
+        addCandidate(new URL(hop.location, hop.url).toString());
+      } catch {
+        // malformed Location is already represented on the fetch response
+      }
+    }
+    if (response.finalUrl !== '') addCandidate(response.finalUrl);
+    // Statically discovered API/page references are crawl seeds too. They are
+    // bounded by maxPages and maxQueryVariantsPerPath in the crawler.
+    for (const result of jsResults) {
+      for (const endpoint of result.endpoints) {
+        addCandidate(endpoint.endpoint);
+      }
     }
     return { page, internalLinks };
   }
 
   private recordJsResult(result: JsAnalysisResult, results: JsAnalysisResult[], findings: SecurityFinding[]): void {
-    if (result.endpoints.length === 0 && result.secretCandidates.length === 0 && !result.dangerousSinks?.length) {
+    if (result.endpoints.length === 0 && result.secretCandidates.length === 0 && !result.dangerousSinks?.length && !result.sourceCode) {
       return;
     }
     results.push(result);
@@ -231,11 +261,11 @@ export class PageProcessor {
       contentHash: createHash('sha256').update(code).digest('hex'),
       preview: maskScriptPreview(code.slice(0, 1600)),
       previewTruncated: code.length > 1600,
+      ...(this.config.recon.captureRawData ? { sourceCode: maskScriptPreview(code) } : {}),
     };
   }
 
   private collectSameOriginScripts(assets: AssetInfo[], pageUrl: string): string[] {
-    const pageOrigin = originOf(pageUrl);
     const scripts: string[] = [];
     const seen = new Set<string>();
     for (const asset of assets) {
@@ -243,9 +273,16 @@ export class PageProcessor {
         continue;
       }
       const absolute = resolveHttpUrl(asset.url, pageUrl);
-      if (absolute === undefined || originOf(absolute) !== pageOrigin || seen.has(absolute)) {
+      if (absolute === undefined || seen.has(absolute)) {
         continue;
       }
+      let parsed: URL;
+      try {
+        parsed = new URL(absolute);
+      } catch {
+        continue;
+      }
+      if (!isHostAllowed(parsed, this.allowedHosts)) continue;
       seen.add(absolute);
       scripts.push(absolute);
     }
@@ -274,19 +311,22 @@ export class PageProcessor {
   }
 }
 
-function originOf(rawUrl: string): string | undefined {
-  try {
-    return new URL(rawUrl).origin;
-  } catch {
-    return undefined;
-  }
+function maskScriptPreview(code: string): string {
+  return code
+    .replace(
+      /((?:api[_-]?key|apikey|client[_-]?secret|secret|access[_-]?token|auth[_-]?token|token|password|passwd|private[_-]?key)["']?\s*[:=]\s*["'])([^"'\n]{4,})(["'])/gi,
+      '$1[REDACTED]$3',
+    )
+    .replace(/\bsk_live_[0-9A-Za-z]{16,}\b/g, '[REDACTED_STRIPE_KEY]')
+    .replace(/\bsk_test_[0-9A-Za-z]{16,}\b/g, '[REDACTED_STRIPE_KEY]')
+    .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[REDACTED_AWS_KEY]')
+    .replace(/\bghp_[0-9A-Za-z]{36}\b/g, '[REDACTED_GITHUB_TOKEN]')
+    .replace(/\bxox[baprs]-[0-9A-Za-z-]{10,}\b/g, '[REDACTED_SLACK_TOKEN]')
+    .replace(/eyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*/g, '[REDACTED_JWT]');
 }
 
-function maskScriptPreview(code: string): string {
-  return code.replace(
-    /((?:api[_-]?key|apikey|client[_-]?secret|secret|access[_-]?token|auth[_-]?token|token|password|passwd|private[_-]?key)["']?\s*[:=]\s*["'])([^"'\n]{4,})(["'])/gi,
-    '$1[REDACTED]$3',
-  );
+function maskRawText(value: string): string {
+  return maskScriptPreview(value);
 }
 
 function isUsableScript(response: FetchResponse): boolean {

@@ -98,6 +98,8 @@ export interface JsAnalysisResult {
   preview?: string;
   /** True when the preview is shorter than the source. */
   previewTruncated?: boolean;
+  /** Full fetched script source when raw-data capture is enabled (bounded by maxBodyBytes). */
+  sourceCode?: string;
 }
 
 export interface JsDangerousSink {
@@ -148,6 +150,8 @@ export interface PageRecord {
   /** Bounded response-body preview for local inspection. */
   bodyPreview?: string;
   bodyPreviewTruncated?: boolean;
+  /** Full fetched response body when raw-data capture is enabled (bounded by maxBodyBytes). */
+  rawBody?: string;
   /** SHA-256 of the fetched response body. */
   bodyHash?: string;
 }

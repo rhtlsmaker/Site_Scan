@@ -276,17 +276,9 @@ export class JsAnalyzer implements IJsAnalyzer {
   toFindings(result: JsAnalysisResult): SecurityFinding[] {
     const findings: SecurityFinding[] = [];
 
-    for (const endpoint of result.endpoints) {
-      findings.push({
-        id: createFindingId('js-endpoint', result.sourceUrl, endpoint.endpoint),
-        category: 'js-endpoint',
-        severity: 'info',
-        title: `JavaScript endpoint: ${endpoint.endpoint}`,
-        description: `Statically extracted ${endpoint.kind} reference from ${result.sourceUrl}.`,
-        url: result.sourceUrl,
-        evidence: `${endpoint.kind} ${endpoint.endpoint}`,
-      });
-    }
+    // Endpoints are inventory, not vulnerabilities. They stay in JsAnalysisResult and
+    // the explorer's endpoint/script tabs so a large SPA bundle cannot inflate the
+    // finding count with hundreds of informational records.
 
     for (const candidate of result.secretCandidates) {
       findings.push({

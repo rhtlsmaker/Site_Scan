@@ -47,7 +47,7 @@ const DESKTOP_USER_AGENT =
 export async function captureSiteScreenshot(
   url: string,
   signal?: AbortSignal,
-  timeoutMs = 22_000,
+  timeoutMs = 15_000,
 ): Promise<Buffer | undefined> {
   if (signal?.aborted) return undefined;
   const parsed = new URL(url);
@@ -67,6 +67,11 @@ export async function captureSiteScreenshot(
         '--disable-gpu',
         '--disable-extensions',
         '--disable-sync',
+        '--disable-background-networking',
+        '--disable-background-timer-throttling',
+        '--disable-renderer-backgrounding',
+        '--disable-features=Translate,MediaRouter,OptimizationHints',
+        '--js-flags=--max-old-space-size=256',
         '--disable-blink-features=AutomationControlled',
         '--mute-audio',
         '--no-first-run',

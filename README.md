@@ -39,6 +39,7 @@
 ### 3. 일반 스캐너 (패시브 크롤링 · 품질 · 보안 감사)
 - **새 스캔**: 깊이, 최대 페이지 수, 동시성, rate limit, 타임아웃을 설정하고 실시간 SSE 진행률·일시정지(체크포인트)·이어서 스캔을 지원합니다.
 - **분석 항목 선택**: 보안 헤더·CORS, 쿠키, HTML 보안 감사, 품질·SEO, 기술 스택, JS 정적 분석, 본문 추출을 각각 켜고 끌 수 있습니다. `robots.txt`/sitemap/표준 경로 탐색도 개별 선택합니다.
+- **연관 URL 수집**: 정적 링크뿐 아니라 리다이렉트 체인의 각 목적지, JavaScript에서 추출한 엔드포인트/URL, `sitemap.xml`·`robots.txt`에서 발견한 경로를 크롤 큐에 추가합니다. `서브도메인 포함` 또는 추가 허용 호스트를 켜면 같은 사이트의 다른 서브도메인도 수집합니다.
 - **정확한 텍스트 디코딩**: 응답 `Content-Type` charset → HTML `<meta charset>` → UTF-8 순서로 디코딩하며 `euc-kr`/`cp949`, `shift_jis`, `gb18030`, `windows-1252` 등을 지원합니다.
 - **스캔 결과 탐색기 (8개 분석 탭 + 리포트 다운로드)**:
   - **페이지**: 수집된 모든 URL, HTTP 상태코드, 응답시간, 리다이렉트 횟수, 오류
@@ -153,6 +154,28 @@ Site_Scan/
 ├── web/                     # React 19 + Vite 6 웹 대시보드
 └── tests/                   # 크롤러·분석기·스토리지·액티브·모니터링·웹 UI 테스트
 ```
+
+---
+
+## 성능 및 부하 조절
+
+모니터링은 각 URL을 `intervalSec`마다 HTTP 점검하고, 건강한 HTML 페이지는 헤드리스 브라우저로 실제 화면을 캡처합니다. 사이트가 많거나 주기가 짧으면 CPU·메모리·디스크 사용량이 커집니다. 이번 버전의 기본값:
+
+- 화면 캡처: 대상당 **5분마다**, 동시에 **1개** 브라우저
+- 모니터 HTTP 점검: 동시에 최대 **4개**
+- 같은 본문이면 스냅샷 재기록 생략
+- `monitors.json`의 페이지 점검 주기는 사용자가 지정한 값을 따름
+
+환경 변수로 조절할 수 있습니다.
+
+```powershell
+$env:SITE_SCAN_SCREENSHOT_INTERVAL_MS = "600000"  # 10분
+$env:SITE_SCAN_SCREENSHOT_CONCURRENCY = "1"
+$env:SITE_SCAN_DISABLE_SCREENSHOTS = "1"          # 화면 캡처 완전 비활성화
+$env:SITE_SCAN_MONITOR_CONCURRENCY = "2"
+```
+
+`monitors.json`의 10초 주기는 20개 사이트 기준 분당 120회 HTTP 점검을 의미합니다. 사이트가 많으면 `intervalSec`를 30~60초로 올리거나 사용하지 않는 항목을 `paused: true`로 두는 것이 좋습니다.
 
 ---
 

@@ -7,6 +7,7 @@ import {
   isHostAllowed,
   isPrivateHost,
   normalizeUrl,
+  registrableDomain,
   parseRobotsTxt,
   parseSitemapXml,
   extractPathKey,
@@ -121,6 +122,12 @@ describe('url-utils', () => {
     expect(isHostAllowed(new URL('http://example.com/x'), ['example.com'])).toBe(true);
     expect(isHostAllowed(new URL('http://example.com/x'), ['other.com'])).toBe(false);
     expect(isHostAllowed(new URL('http://example.com/x'), [])).toBe(false);
+    expect(isHostAllowed(new URL('http://news.example.com/x'), ['*.example.com'])).toBe(true);
+    expect(isHostAllowed(new URL('http://example.com/x'), ['*.example.com'])).toBe(true);
+    expect(isHostAllowed(new URL('http://badexample.com/x'), ['*.example.com'])).toBe(false);
+    expect(registrableDomain('www.naver.com')).toBe('naver.com');
+    expect(registrableDomain('news.naver.com')).toBe('naver.com');
+    expect(registrableDomain('www.example.co.kr')).toBe('example.co.kr');
   });
 
   it('extracts the query-free path key', () => {

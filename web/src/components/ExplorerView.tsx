@@ -102,7 +102,7 @@ function ScriptsPanel({ result }: { result: ScanResult }) {
               {script.contentHash && <p className="muted mono">SHA-256 {script.contentHash}</p>}
               <details className="evidence-details">
                 <summary>스크립트 원문·분석 데이터 보기</summary>
-                {script.preview && <pre className="evidence-box">{script.preview}{script.previewTruncated ? '\n… (preview truncated)' : ''}</pre>}
+                {script.preview && <pre className="evidence-box">{script.sourceCode ?? script.preview}{!script.sourceCode && script.previewTruncated ? '\n… (preview truncated)' : ''}</pre>}
                 {script.endpoints.length > 0 && (
                   <div className="script-section">
                     <h5>추출 엔드포인트</h5>
@@ -131,7 +131,7 @@ function ScriptsPanel({ result }: { result: ScanResult }) {
 }
 
 function RawDataPanel({ result }: { result: ScanResult }) {
-  const pages = result.pages.filter((page) => page.bodyPreview !== undefined || page.responseHeaders !== undefined);
+  const pages = result.pages.filter((page) => page.bodyPreview !== undefined || page.responseHeaders !== undefined || page.redirectChain.length > 0);
   const [selectedUrl, setSelectedUrl] = useState('');
   const page = pages.find((entry) => entry.url === selectedUrl) ?? pages[0];
   return (
@@ -152,12 +152,18 @@ function RawDataPanel({ result }: { result: ScanResult }) {
             <span className="muted">{formatBytes(page.bodyBytes)}</span>
             {page.bodyHash && <span className="muted mono">SHA-256 {page.bodyHash}</span>}
           </div>
+          <h4 className="subsection-title">리다이렉트 체인</h4>
+          {page.redirectChain.length > 0 ? (
+            <div className="table-scroll"><table><thead><tr><th>단계</th><th>URL</th><th>상태</th><th>Location</th></tr></thead><tbody>
+              {page.redirectChain.map((hop, index) => <tr key={`${hop.url}-${index}`}><td>{index + 1}</td><td className="url-cell">{hop.url}</td><td>{hop.statusCode}</td><td className="url-cell">{hop.location}</td></tr>)}
+            </tbody></table></div>
+          ) : <p className="empty-note">리다이렉트 없음</p>}
           <h4 className="subsection-title">응답 헤더</h4>
           {page.responseHeaders && Object.keys(page.responseHeaders).length > 0 ? (
             <div className="table-scroll"><table><tbody>{Object.entries(page.responseHeaders).map(([name, value]) => <tr key={name}><th>{name}</th><td><code>{value}</code></td></tr>)}</tbody></table></div>
           ) : <p className="empty-note">저장된 응답 헤더가 없습니다.</p>}
-          <h4 className="subsection-title">본문 미리보기 {page.bodyPreviewTruncated && <span className="muted">(일부)</span>}</h4>
-          <pre className="raw-body">{page.bodyPreview ?? '본문이 비어 있습니다.'}</pre>
+          <h4 className="subsection-title">본문 {page.rawBody !== undefined ? '(전체)' : '미리보기'} {page.bodyPreviewTruncated && page.rawBody === undefined && <span className="muted">(일부)</span>}</h4>
+          <pre className="raw-body">{page.rawBody ?? page.bodyPreview ?? '본문이 비어 있습니다.'}</pre>
         </div>
       )}
     </div>
