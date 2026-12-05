@@ -1,0 +1,16 @@
+[
+  {
+    "name": "네이버",
+    "url": "https://www.naver.com/",
+    "intervalSec": 5,
+    "timeoutMs": 5000,
+    "allowPrivateHosts": false
+  },
+  {
+    "name": "Google",
+    "url": "https://www.google.com/",
+    "intervalSec": 5,
+    "timeoutMs": 5000,
+    "allowPrivateHosts": false
+  }
+]
